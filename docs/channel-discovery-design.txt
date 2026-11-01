@@ -1,0 +1,110 @@
+BSDR channel discovery concept — user-led design, 2026-10-31
+
+Current decision — supersedes earlier access-method proposals below
+- Importer deferred by user. First implement manual profiles and page 1 Profile Setup.
+- Manual format v1 is implemented as strict INI; see manual-profiles.txt.
+- New sites have no chosen control. Explicit p Start calibrates all listed control
+  candidates (default8s each) and saves a validated winner per system/site.
+- e opens Select Profile in lower panel2, with Up/Down, Enter and Esc.
+  Earlier TOML suggestions below are superseded.
+- Two setup routes: Manual File and Importer.
+- Remove Playwright entirely; no browser runtime or browser fallback.
+- Free-only: no paid API integration or subscription requirement.
+- Importer reads public pages using ordinary HTTP and HTML parsing, preserving
+  source names, IDs, tags and provenance. Report missing fields explicitly.
+- Both routes produce the same validated, editable listening profile.
+- Review imported systems/sites/control candidates before saving; no automatic
+  tuning, decoder start, or replacement of an active profile.
+- GPS is a later area-selection helper, not required for either route.
+- Manual profile browsing/loading is implemented; importer and GPS remain pending.
+
+User preferences
+- Manual/custom setup through a readable formatted configuration file.
+- GPS-assisted nearby RadioReference discovery that assembles listening profiles.
+- User chooses a local service; reception remains stopped until manual Start.
+- Closely preserve RadioReference names, categories and tags instead of inventing
+  a private replacement taxonomy. ATAC was clarified as ATC/aviation.
+
+Suggested shared structure (proposal, not implemented)
+Both manual files and imported data produce the same validated listening profile:
+name/source/location, original RR agency/category/tag/IDs, conventional frequency
+or trunked system/sites/control candidates, decoder mode, talkgroup selection,
+optional alias names, encryption/support status and provenance. TOML is a proposed
+manual format; schema has not been agreed or implemented.
+
+Local-selection concept
+Location from GPS, manual town/coordinates or saved setup; browse the original
+provider directory heading; optionally filter by its original function tag; choose
+a named local agency/channel/service. Show system/site/frequency details underneath.
+GPS can prepare the available list automatically while preserving manual Start.
+Update candidates without interrupting an active call. An offline/manual fallback
+keeps the last explicitly saved profile available. GPS and RR import are not yet
+connected to BSDR. The verified 7T gpsdRelay procedure is a possible location input,
+not proof of a working native-6T GPS source. No GPS service was started for this design.
+
+RadioReference findings
+Current nationwide page has broad directory headings; see radioreference-taxonomy.json.
+Function tags apply to individual frequencies/talkgroups and are a separate field.
+Marine is a directory heading, while its channels carry tags such as Transportation,
+Federal and Data. Public Safety can be filtered by Fire Dispatch, EMS Dispatch,
+Law Dispatch and other original tags. Do not rename Railroad to Rail or Aircraft
+to ATC in imported data. County-specific category names are data, not universal
+fixed headings; preserve them rather than forcing them into a false hierarchy.
+The handbook's tag list is useful background but v1.4 is from2010, so refresh names
+and numeric IDs from the supported current API rather than treating that list as
+a complete2026 enumeration.
+
+Supported automatic data access requires an active end-user Premium subscription
+and an approved developer API key; no credentials or API imports configured here.
+Official SOAP WSDL was inspected: getCountyInfo, getCountyFreqsByTag, getAgencyInfo,
+getAgencyFreqsByTag, getTrsSites, getTag and getZipcodeInfo are available; no direct
+radius query was found in the operation names. Design must resolve the area and
+filter geographic data locally rather than assuming a nonexistent radius endpoint.
+
+Sources
+https://www.radioreference.com/db/nationwide/
+https://www.radioreference.com/db/aid/7748
+https://www.radioreference.com/db/aid/9298
+https://www.radioreference.com/db/browse/ctid/2988
+https://wiki.radioreference.com/images/1/12/RadioReference.com_Database_Administrator_Handbook_1.4.pdf
+https://support.radioreference.com/hc/en-us/articles/18844460198932-Database-Web-Service-API
+https://api.radioreference.com/soap2/?wsdl&v=latest
+
+GPS import feasibility followup — 2026-10-31
+User asked whether scripts/Playwright scraping could work for every BSDR user.
+Official RR API policy explicitly includes location-based scanner programming;
+this is a viable supported design if BSDR obtains developer approval and every
+importing user authenticates with their own active Premium subscription. App
+developer approval is distinct from the per-user subscription requirement.
+Plain HTTP has successfully retrieved the public RR pages inspected here;
+Playwright is not necessary for those server-rendered tables. A browser helper
+is technically possible but introduces browser/runtime dependencies and page
+layout maintenance. Do not promise universal scraping support or assume public
+readability/robots directives grant a distributable scraping/data-reuse license.
+No current blanket RR scraping permission was established in this research.
+robots.txt currently says Crawl-delay:1 and Disallow:/account/; that is not a
+data-reuse license. RRUK terms are a DIFFERENT service and are not evidence for
+RadioReference.com policies. A2023 terms exhibit found in litigation is not a
+verified current2026 terms page; do not cite it as the current contract.
+Recommended product modes: manual files for everyone; GPS can filter local
+profiles; supported RR automatic import for eligible users; optional import
+adapters only when their source and distribution use are agreed. No scraper
+or GPS/RR integration implemented during this feasibility research.
+Sources: official RR API support page above; https://playwright.dev/python/docs/browsers
+Taxonomy followup: Handbook1.6 was discovered during search; check it before
+using handbook1.4 as the newest published guide. Imported API labels/IDs remain
+the current authority when a supported connection is available.
+
+Free-only decision — user instruction2026-10-31
+User explicitly prefers ONLY free options. Remove paid RadioReference API
+integration from the planned BSDR feature set. Proposed inputs are manual
+formatted profiles and a public-HTML importer, optionally using GPS to locate
+the relevant public county/agency/system/site pages. Prior public-page reads
+worked without API credentials. Treat coverage as best-effort: import only
+publicly visible fields, preserve original names/tags/provenance and flag
+missing data; no promise of Premium-only exports or complete API equivalence.
+Use ordinary HTTP parsing only. The subsequent user decision removes Playwright
+and browser fallbacks entirely. Public visibility is
+evidence of technical access, not proof of permission for every distribution
+or reuse; no blanket permission claim was established. Respect site access
+rules and throttling. No importer implemented yet; this records design scope.

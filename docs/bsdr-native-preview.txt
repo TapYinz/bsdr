@@ -1,0 +1,20 @@
+╭─ 1 RTL-SDR / REAL INPUT ────────────────────────────── F10 Audio Test ─ F9 Settings ─╮
+│ Native P25 / live RF / 0 entries                                       RTL / 60 FPS  │
+│ ▃▃▄▃▅█▄▃▃▃▃▃▃▃▄▄▇▃▃▃▂▂▃▃▃▃▃▄▄▄▃▃▄▃▃▄▃▃▄▃▄▃▃▃▇▅█▇▃▃▃▃▃▃▄▃▂▃▄▃▃▄▅▇▄██▅█▆▆▄▃▃▃▄▃▄▇▄▃▃▃▄ │
+│ ████████████████████████████████████████████████████████████████████████████████████ │
+│ ████████████████████████████████████████████████████████████████████████████████████ │
+│ 852.0945           852.4785           852.8625           853.2465         853.6305   │
+│                                                                                      │
+╰─ Frequency: 852.8625 MHz ─ Gain: 28 dB ─ Squelch: -45 dB ─ Sample rate: N/A Msps ────╯
+╭─ 2 Now Playing ── Filter: All ─ Sort: Name ──────────────────────────────────────────╮
+│  STATUS       FREQUENCY MHz   TGID     NAME / ALIAS                                  │
+│                                                                                      │
+│   Waiting for decoded P25 calls                                                      │
+│                                                                                      │
+│                                                                                      │
+│                                                                                      │
+│                                                                                      │
+│                                                                                      │
+│  Native P25 / RF input / trunk following                                             │
+╰─ Volume: 65 % ─ Mute: Off ─ Recording: Off ─ Hold: Off ─────────────────── < 1/2 > ──╯
+ F9 Settings  F10 Audio Test  Left/Right page  Tab panel  q quit

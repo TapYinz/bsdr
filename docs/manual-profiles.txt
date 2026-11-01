@@ -1,0 +1,90 @@
+BSDR manual listening profiles — format version 1
+
+Page 1: Profile Setup. Importer work remains deferred.
+Press e from any dashboard page to open Select Profile in panel 2. Up/Down
+highlights a profile, Enter confirms, Esc returns without changing selection.
+The settings' Profile control opens this same view. Pending setting editors
+retain their input and must be applied/cancelled before opening another view.
+Profile selection itself never starts the receiver. Up/Down or a mouse click
+previews a site's controls. Enter on Profile Setup loads a known control, or
+marks that the selected site needs calibration. p starts/stops reception.
+
+First use / control calibration
+All bundled sites start without a chosen control frequency, including previously
+heard Sno911 South. Historical last_heard_mhz is evidence, not a preset.
+With no saved control, p starts a silent scan of ALL listed candidates for the
+selected site. Each gets calibration_seconds of measurement (default 8, range
+1-60), plus up to 10 seconds for device/engine startup and shutdown overhead.
+The display shows candidate index, MHz, seconds remaining and validated activity.
+No voice following or playback occurs during the scan. The existing receiver
+settings (including gain and squelch) apply. p cancels; changing site/profile or
+receiver settings requires cancelling first. No extra function keys are assigned.
+
+Each candidate uses a fresh engine session, with trunk following disabled and
+audio muted. The frontend scores fresh validated P25 control timestamps and
+TSBK/MDPU CRC/FEC successes, not RF power or a synthetic CONTROL row. Old-session
+snapshots and unchanged timestamps cannot qualify. A winner needs at least two
+separate validated observations and two valid blocks. Rank sustained observations,
+then CRC/FEC success ratio, then valid-block count; exact ties retain list order.
+
+On success BSDR saves the winner, then starts normal control/voice following
+because the user explicitly pressed Start. On failure it stays stopped, leaves
+the control unset and reports no valid P25 control. No automatic scan retry.
+Cancellation never saves a partial winner. Candidate results appear in Events
+and decoder.log. This estimates the best received control during the bounded
+sample, not a permanent provider-defined primary/backup assignment.
+
+Learned controls live in ~/.config/bsdr/control-channels.tsv (XDG respected),
+keyed by system name, site name and complete candidate list. A new system/site
+or changed list starts unset. An unrelated global Frequency never serves as a
+profile's learned control. Restarting BSDR stays stopped and reuses the selected
+site's learned result when available. Explicit custom start_mhz remains supported
+as a manual override; bundled examples leave it blank. Category/tags are currently
+informational, NOT talkgroup filters. Aliases and --groups policy are independent.
+
+Files and editing
+- User files: ~/.config/bsdr/profiles/*.ini (or XDG_CONFIG_HOME).
+- Installed examples: ~/.local/share/bsdr/profiles/*.ini (or XDG_DATA_HOME).
+- A user file with the same profile name overrides an installed example.
+- Explicit file: bsdr --profile /path/to/profile.ini
+- Files are read at startup; reopen BSDR after external edits.
+- With no saved selection or explicit file, the selector defaults to None.
+
+mkdir -p ~/.config/bsdr/profiles
+cp ~/.local/share/bsdr/profiles/sno911.ini ~/.config/bsdr/profiles/
+bsdr --profile ~/.config/bsdr/profiles/sno911.ini
+
+Minimal example
+[profile]
+version = 1
+name = My Everett setup
+system = Sno911
+protocol = P25
+category = Public Safety
+tags = Fire Dispatch, EMS Dispatch
+area = Everett / Snohomish County, Washington
+source = https://www.radioreference.com/db/sid/13041
+checked = 2026-10-31
+calibration_seconds = 8
+
+[site South Simulcast]
+controls = 853.8500, 854.0125, 854.2125, 854.5625
+start_mhz =
+last_heard_mhz = 854.5625
+
+Format rules
+INI, not TOML: unquoted literal values; blank lines/full-line # or ; comments
+allowed; inline comments not supported. One [profile] followed by one or more
+uniquely named [site NAME] sections. Required profile keys: version, name (1-48
+characters), system, protocol, category. Optional: tags, area, source, checked,
+calibration_seconds. Required site key: controls (comma-separated MHz); optional
+start_mhz and last_heard_mhz must be listed candidates when nonempty. Unknown or
+duplicate keys, missing required values, unsupported versions/protocols and bad
+frequencies are rejected with file/line context. Version 1 supports P25/RTL
+24-1766 MHz. Samples use the reference data gathered on 2026-10-31.
+
+A profile is a saved listening configuration. A system is a trunked network; a
+site is a transmitter site/simulcast group. An alias names a numeric talkgroup,
+not a frequency. No importer/GPS discovery or network requests are implemented.
+Encrypted speech cannot be decoded. Control calibration is per selected site;
+this single-tuner receiver does not receive all systems simultaneously.

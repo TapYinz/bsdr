@@ -1,0 +1,279 @@
+BSDR native receiver beta (2026-10-30)
+
+Run:
+  bsdr                         native RTL-SDR P25 receiver with trunk following
+  bsdr --device 0 --fps 60      select RTL device index and terminal refresh target
+  bsdr --conventional          remain on one P25 voice frequency
+  bsdr --demo                  simulated dashboard; no hardware required
+  bsdr --rtl                   older spectrum-only capture mode
+  bsdr --replay capture.iq.json [--loop]   native I/Q replay, conventional by default
+  bsdr --input audio.wav       native demodulated-audio file input
+  bsdr --groups groups.csv     optional native DSD talkgroup policy CSV
+  bsdr --aliases aliases.tsv   alternate BSDR talkgroup/name mapping
+
+F9 Settings opens the full-screen grey/red panel. Esc cancels an edit first,
+then returns; F9 returns when no edit is pending. The dashboard has two panels:
+a shallow spectrum above Now Playing/Events, switched with Left/Right.
+Settings retain unique highlighted letters and a single Enter-confirmed editor.
+Aliases: select Talkgroup, enter its numeric ID, then edit Name; an empty Name
+removes the local alias. These labels change the call table, not receiver policy.
+Hold follows the selected talkgroup. Recording writes per-call voice WAV files.
+
+Architecture:
+  One native BSDR executable links DSD-neo, mbelib-neo and DSP/protocol libraries.
+  DSD owns the RTL receiver once, demodulates CQPSK P25 Phase 1, follows trunk
+  grants (including Phase 2 voice), synthesizes clear voice and supplies call
+  telemetry and wideband FFT bins directly to the terminal frontend.
+  Control changes go through the decoder command queue; the UI reads published
+  snapshots. The decoder state is never read directly from the UI thread.
+  No SDRTrunk installation, Java runtime, bridge server or network API is used.
+  One tuner follows one RF carrier at a time. A second simultaneous receiver or
+  several independent voice frequencies are not implemented in this beta.
+  Encrypted voice is identified and colored; it is not intelligible audio.
+  The terminal can redraw at 60 FPS. Native wideband FFT publication is about
+  15 FPS; radio span/center come from each published frame. This is not 60 new
+  FFT frames per second. Capture sample rate is controlled by the decoder and
+  its setting is disabled; frequency and gain remain editable.
+  PulseAudio-compatible playback uses the host's PipeWire/Pulse server. BSDR's
+  playback transport has bounded/cancellable waits so a stalled sink cannot
+  prevent the decoder worker from stopping. Common system C/C++ libraries and
+  the kernel USB/audio drivers are supplied by the operating system.
+
+User files (XDG overrides respected):
+  ~/.config/bsdr/settings.tsv       validated settings saved on Enter
+  ~/.config/bsdr/aliases.tsv        ID<TAB>Name, persisted alias edits
+  ~/.local/state/bsdr/decoder.log   native diagnostic output
+  ~/.local/state/bsdr/frames.log    decoded frame trace
+  ~/.local/state/bsdr/recordings/   per-call WAV files when Recording is On
+  ~/.local/share/bsdr/bin/bsdr      installed native executable
+  ~/.local/share/bsdr/lib/          packaged third-party runtime libraries
+
+Recording and Hold start Off each run. Saved frequency starts at 852.8625 MHz
+for the user's PSERN Core configuration; aliases were imported once from the
+existing local channel list. BSDR has no runtime dependency on that list.
+USB open failures keep the terminal responsive and retry after three seconds.
+Device/profile failures remain visible; RF reception and audible output require
+an attached receiver and an operating audio sink. Playback failures are shown
+  as audio offline while decoding/recording continue and the audio worker retries.
+  Logs must be checked rather
+than treating a waiting screen as a successful reception.
+
+Build on this Kali arm64 host:
+  beta/native/build.sh
+  make -C beta check                       standalone UI/IQ regression tests
+  python3 beta/native/test_native.py ~/.local/bin/bsdr \
+    ~/.cache/bsdr/sources/dsd-neo/tests/fixtures/iq
+
+For the PTY regression test, pass the native binary directly with BSDR's library
+path (the launcher defaults to --decode, while that test intentionally expects
+simulation):
+  LD_LIBRARY_PATH=$HOME/.local/share/bsdr/lib \
+    python3 beta/test_terminal.py $HOME/.local/share/bsdr/bin/bsdr
+
+Native sources/dependencies used:
+  ~/.cache/bsdr/sources/dsd-neo       da40e070465cbb7cc978c4fe42cdc719e711d520
+  ~/.cache/bsdr/sources/mbelib-neo    38428a648273acb8a1aac00c64e35fafefaa009f
+  DSD archive digest: beta/native/sources.sha256
+  mbelib build: ~/.cache/bsdr/build/mbelib-neo
+  BSDR/DSD build: ~/.cache/bsdr/build/native
+  Official Kali arm64 -dev debs for sndfile, pulse, rtlsdr and libusb were
+  extracted to ~/.local/share/bsdr/native-deps/usr, without system installation.
+  librtlsdr0 runtime is in ~/.local/share/bsdr/rtl-runtime/usr.
+  OpenSSL development files and runtime are provided by the system.
+  CMake/Ninja and C/C++ compilers are required. PFFFT is fetched at the hashes
+  pinned by the upstream CMake files; it is cached after configuration.
+
+To recover missing source caches, download those exact commits from GitHub's
+codeload endpoint and extract into the matching source directories. Preserve the
+licenses and attribution in beta/native/THIRD-PARTY.txt. The combined native
+application uses GPL-3.0-or-later; independent dashboard files keep their notices.
+
+Verification on this host:
+  UI/model/PTTY/IQ-source regression tests passed. Terminal spectrum output in a
+  PTY reached about 58-60 updates/s at a 60 FPS target. Native recorded CQPSK
+  voice and simulcast control-channel fixtures passed real frame decoding,
+  settings/alias persistence, per-call WAV output and shutdown checks.
+  mbelib: 61 tests, zero failures, two x86-only tests skipped on ARM64.
+  Selected Phase 2 dispatch, P25 band-plan and FFT publication tests passed.
+  The RTL device was absent on the final check; live RF reception is pending.
+  Forced Pulse server failure also passed: audio offline is visible while
+  decoding, voice recording and clean shutdown continue.
+  Physical speaker audibility is not established by automated tests.
+
+Audio Test shortcut:
+  F10 Audio Test on the spectrum panel's top border is clickable. It sends two
+  short 660Hz tones through the same default Pulse/PipeWire output as voice.
+  Volume and Mute are respected. It works without a receiver or a running
+  decoder. A separate cancellable worker keeps UI/input responsive; repeated
+  activation does not start overlapping tests. Pending edits block the shortcut.
+  The spectrum status line and Events show completion or an audio-server error;
+  "tone sent" confirms transport completion, not physical audibility.
+  Test: python3 beta/native/test_audio.py ~/.local/bin/bsdr
+
+Post-reboot retest (2026-10-30 evening):
+  Phone Loudspeaker selected at 50%; F10 Audio Test completed and the speaker
+  PCM was observed RUNNING during the tone. Native RTL input worked with the
+  attached R820T. The default DSP rate was corrected from 24 to 48 kHz to match
+  the decoder's expected timing (P25P1 10 samples/symbol, P25P2 8); this removes
+  the atypical-SPS warning. Hardware capture remains 1.536 Msps.
+  Recorded CQPSK voice decode/recording/persistence/shutdown passed again using
+  beta/native/test_native.py --voice-only (after its binary/fixtures arguments).
+  No live P25 lock/call was confirmed on the four saved Core control-channel
+  candidates during short checks. This is separate from the successful RF
+  stream and tone test. All agent-owned receiver test processes were closed.
+
+Native decoder control:
+  p Start/Stop is clickable on the spectrum border. Startup loads the
+  configuration with the decoder stopped; p Start begins reception. Manual Stop releases the tuner and stays stopped until
+  p Start; repeated activation during Stopping is ignored. Pending setting
+  edits block p. Failed input retains automatic retry; p can retry immediately.
+  Status explicitly reports running, stopping, stopped, or failed. Running and
+  live RF indicate the receiver pipeline, not proof of P25 synchronization/calls.
+
+  p replaces F11 for decoder Start/Stop; Pause uses u (underlined in its name).
+
+Aliases lower-panel page:
+  Left/Right cycles Now Playing, Events, Aliases. Aliases shows only name,
+  mute status and Play/Stop. Up/Down selects; Enter/Space or the row button
+  toggles monitoring. Play means listen for that talkgroup, not replay old audio
+  or force an inactive talkgroup to transmit. Global Mute and decoder Stop still
+  apply. F9 Settings continues to create/rename aliases with Talkgroup and Name.
+  Preferences are stored atomically beside the alias TSV as
+  aliases.tsv.listening.tsv (ID TAB 0/1); original two-column names stay compatible.
+  Native TG_LISTEN_SET commands update talkgroup policy, blocking follow/audio
+  for muted groups; saved choices are reissued after decoder restart. Decoder
+  policy confirmation is logged. The page does not change global recording.
+  Reference: https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#alias-editor---general-section
+
+P25 Phase 2 — 2026-10-31:
+  Default native mode now enables P25 Phase 1 and Phase 2 together, using the
+  engine's -ft timing/audio preset and explicitly disabling its extra DMR decoder.
+  QPSK modulation is retained for PSERN simulcast. Phase 1 control grants select
+  the Phase 2 symbol timing/slot when following a TDMA traffic channel.
+  No shortcut changes; p still stops/starts the decoder.
+
+  bsdr                          # combined P1/P2 trunking, learns system identity
+  bsdr --conventional --p25-phase 1    # fixed Phase 1 carrier
+  bsdr --conventional --p25-phase 2 --p25-system BEE003AB3A5
+                                # direct Phase 2 input, manually supplied PSERN
+                                # Core identity; tune actual voice frequency in UI
+  --p25-system is WACN(5)+SYSID(3)+NAC(3), all hex, not a decryption key.
+  Omit it for normal control-channel following so network status supplies identity.
+  A manual identity is pinned by the engine; only supply one for the correct site.
+  A valid grant, correct WACN/SYSID/NAC, frequency/slot and clear voice are needed;
+  enabling Phase 2 alone does not establish synchronization or audible speech.
+
+  Regression:
+  python3 beta/native/test_phase2.py ~/.local/bin/bsdr \
+    ~/.cache/bsdr/sources/dsd-neo/tests/fixtures/iq/p25p2_cc.iq.json
+  This fixture detects P25p2 SACCH on direct Phase 2 timing, including after restart.
+  It lacks the full system identity/clear voice call needed to validate intelligible
+  Phase 2 speech; Missing Parameters warnings are expected. Generic locked QPSK
+  starts combined mode at Phase 1 timing, so a standalone Phase 2 replay uses
+  --p25-phase 2. Combined trunk mode obtains Phase 2 timing from traffic grants.
+  Engine tests FRAME_SYNC_P25P2_RTL, P25_P2_GRANT_SITE_GATE and CORE_P25P2_PLAYOUT
+  pass; mbelib test_ambe2450_frame_types and test_golden_pcm pass. The Phase 1
+  IQ voice/recording/alias policy regression also passes in combined mode.
+  All recorded tests isolate PULSE_SERVER to a nonexistent test socket.
+
+LIVE PHASE 2 VERIFIED — 2026-10-31 Everett
+  User is in Everett with a silver telescoping antenna. Seattle PSERN candidates
+  did not decode; that did not establish a software failure. Independent RF survey
+  peaks matched Sno911, and 854.5625 MHz decoded immediately.
+  Actual received identity: WACN BEE00, SYS 3AA, NAC 3A7, RFSS1/site7 (South).
+  Gain28 dB, squelch -80 dB, native combined P1/P2, no manual identity seed.
+  Live grants caused retunes to 853.3375/853.3000 and back to 854.5625.
+  Phase2 MAC/voice bursts identified clear groups37/39 alongside encrypted groups.
+  Five 8kHz mono clear-group WAVs were created, 0.48–7.4sec, nonzero PCM. This
+  verifies actual RF control/voice following and decoded PCM, not merely FFT.
+  Evidence: ~/.cache/bsdr/build/phase2-live-20261031T142210/verification.json,
+  bsdr/decoder.log, frames.log and recordings. Initial run had no speaker output.
+  An audible filtered followup had only encrypted police grants during its
+  38-second observation; silence there was expected. One real 4.88sec recording
+  was then played once with pw-play; no repeat loop and no routing/service edits.
+  Physical audibility/intelligibility still needs user confirmation.
+
+  Optional local test lists (existing user config unchanged):
+    beta/config/sno911-fire.csv      range-block other groups; allow selected fire
+    beta/config/sno911-aliases.tsv   corresponding local labels
+  bsdr --groups /home/tapyinz/Projects/bsdr/beta/config/sno911-fire.csv \
+       --aliases /home/tapyinz/Projects/bsdr/beta/config/sno911-aliases.tsv
+  Set Frequency854.5625, Gain28, Squelch-80 in Settings for this verified site.
+  RadioReference https://www.radioreference.com/db/sid/13041 confirms Sno911 IDs;
+  Everett Police635 encrypted, Fire37/39 clear. Use live per-call encryption flags.
+
+Spectrum display scaling — 2026-10-31:
+  Panel size and frequency span stay unchanged. Live FFT levels now scale
+  automatically around the observed noise floor: 35th-percentile floor minus
+  2dB, 99.5th-percentile signal plus headroom and minimum30dB initial range.
+  Floor smoothing is0.8s; ceiling attack0.25s/release2s. Updates occur only on
+  fresh FFT frames, resetting on retune/loss so old levels do not contaminate
+  the new carrier. Isolated single-bin outliers do not flatten other signals.
+  Status shows Auto bottom..top dB; native values are relative unnormalised
+  FFT levels, not calibrated dBFS. No receiver gain/squelch/audio changes.
+
+Detected sample rate:
+  Native Sample rate is read-only but displays the actual capture rate from
+  fresh wideband FFT metadata (spanHz equals capture samples/sec). It shows
+  1.536 Msps on the live RTL configuration. Replays that do not publish a
+  wideband frame cannot supply this measurement and show ... instead.
+  Before valid metadata, after stop or while stale it shows ... rather than
+  substituting a configured/hard-coded value. Decoder demod rate remains48kHz.
+
+Manual startup — 2026-10-31:
+  Opening BSDR does not claim the tuner or open decoder audio. The decoder starts
+  only on p or the clickable p Start control; native IQ replays also wait for Start.
+  Frequency, Gain, Squelch, Volume and Mute can be edited while stopped and apply
+  on Start. Recording/Hold require the decoder; alias Play only changes listening
+  preference and never starts the receiver. Auto-retry still follows a failed
+  explicit Start; initial startup and manual Stop suppress it. No auto-start flag.
+
+SDRTrunk comparison (reviewed 2026-10-31):
+  Choose a saved channel configuration in Playlist Editor, then Play. The
+  configuration associates site frequencies, protocol and aliases. Auto-Start
+  is optional; the import can combine control/alternate frequencies in one entry.
+  Its rotation monitor requests another frequency after inactivity. BSDR now
+  separates loaded configuration from running reception in the same way; a full
+  site/candidate selector remains separate work, not part of this startup change.
+  https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor
+  https://github.com/DSheirer/sdrtrunk/blob/master/src/main/java/io/github/dsheirer/source/tuner/channel/rotation/ChannelRotationMonitor.java
+
+Channel Config redesign — first review draft, 2026-10-31:
+  Lower panel order is Channel Config, Now Playing, Events, Aliases. Native launch
+  opens Channel Config stopped and with no frequency configured. System selector
+  currently means service category: EMS/Fire, Police, Rail, ATAC (user wording;
+  meaning pending clarification). Click System or its unique y mnemonic; arrows
+  choose and Enter commits. Up/Down or clicking site names only previews details.
+  Directory entries are reference facts, NOT configured channels. No site is
+  loaded by highlighting. Primary/backup roles are marked not designated because
+  current RR entries list candidates without those roles; last verified active
+  frequency is separate. Reference sources: RR13041 and11628, checked2026-10-31.
+  Rail/ATAC directory entries and channel types are not configured yet. Start is
+  guarded when frequency is blank or service unsupported. Frequency-load/start
+  workflow is the next design step; manual Frequency editing still works.
+
+  Old active Frequency, Talkgroup, Name, filters, alias names and listening state
+  were cleared in user config and the prior test profile. Bundled old alias/group
+  lists are empty; installation does not reintroduce them. Backups are under
+  ~/.local/state/bsdr-redesign-backups/20261031T155258. Recordings/logs and SDRTrunk
+  playlists were preserved. Site catalog is beta/site_catalog.hpp.
+  test_channel_config.py checks first-page order, service choice, site details,
+  no active frequency/aliases and no implicit decoder start.
+
+2026-10-31 manual Profile Setup: replaces Channel Config on page1. See
+docs/manual-profiles.txt for strict INI format v1 and usage. Installed examples
+Sno911/PSERN stay under share/bsdr/profiles, separate from editable config/profiles.
+No profile auto-selected by default. e selects profile; Up/Down previews site;
+Enter loads explicit start_mhz only while stopped; p starts separately.
+--profile FILE opens a chosen manual profile; user files override examples by
+profile name. Category/tags are informational, not a talkgroup policy.
+Importer/GPS deferred. Existing groups/aliases remain independent.
+
+2026-10-31 control calibration supersedes fixed example starts: see manual-profiles.txt.
+New sites unset; p Start calibrates all candidates8s each (profile configurable),
+saves a validated best control per system/site/candidate-list fingerprint, then
+starts normal following. Failure/cancel stay stopped, no automatic scan retry.
+e opens Select Profile view in panel2; Up/Down/Enter/Esc. p cancels calibration.
+Missing-device tests now MUST use native/test_isolation.py hide_rtl; index999 may
+fall back to device0. Native test target bsdr_calibration_test exercises actual
+P25 IQ scoring/mute/no-follow/cancellation without hardware or speaker playback.

@@ -1,0 +1,84 @@
+{
+  "status": "Design reference; not an implemented importer or local availability list",
+  "checked": "2026-10-31",
+  "directory_headings_source": "https://www.radioreference.com/db/nationwide/",
+  "directory_headings": [
+    "Aircraft / Airport",
+    "Amateur Radio",
+    "Business Group",
+    "Events",
+    "Federal",
+    "Interop",
+    "Marine",
+    "Military",
+    "Misc / Other",
+    "Public Safety",
+    "Railroad"
+  ],
+  "documented_function_tags_source": "https://wiki.radioreference.com/images/1/12/RadioReference.com_Database_Administrator_Handbook_1.4.pdf",
+  "function_tag_list_note": "Handbook v1.4 dates to 2010; use current authenticated API getTag values and IDs as authority when importing. These documented labels are not claimed as a complete current API enumeration.",
+  "documented_function_tags": [
+    "Aircraft",
+    "Business",
+    "Corrections",
+    "Data",
+    "Emergency Ops",
+    "EMS Dispatch",
+    "EMS-Tac",
+    "EMS-Talk",
+    "Federal",
+    "Fire Dispatch",
+    "Fire-Tac",
+    "Fire-Talk",
+    "Ham",
+    "Hospital",
+    "Interop",
+    "Law Dispatch",
+    "Law Tac",
+    "Law Talk",
+    "Media",
+    "Military",
+    "Multi-Dispatch",
+    "Multi-Tac",
+    "Multi-Talk",
+    "Other",
+    "Public Works",
+    "Railroad",
+    "Security",
+    "Schools",
+    "Transportation",
+    "Utilities"
+  ],
+  "examples": [
+    {
+      "directory": "Marine",
+      "agency": "Maritime",
+      "function_tags_seen": [
+        "Transportation",
+        "Federal",
+        "Data",
+        "Other"
+      ],
+      "source": "https://www.radioreference.com/db/aid/7748"
+    },
+    {
+      "agency": "Washington Railroads",
+      "function_tag": "Railroad",
+      "source": "https://www.radioreference.com/db/aid/9298"
+    },
+    {
+      "agency": "Seattle (ZSE) Air Route Traffic Control Center",
+      "function_tag": "Aircraft",
+      "source": "https://www.radioreference.com/db/aid/2235"
+    }
+  ],
+  "import_rules": [
+    "Preserve provider IDs and original labels; do not infer IDs from UI labels.",
+    "Keep directory heading, agency, category, subcategory and function tag as distinct fields.",
+    "Keep conventional frequencies and trunked talkgroups as distinct record types.",
+    "Location discovery combines county, agency, statewide/multicounty, nationwide and trunked-site data; do not equate proximity with confirmed reception.",
+    "Display only categories with local matches by default, with an option to browse all.",
+    "A listed result does not imply supported decoder mode or clear voice.",
+    "Marine, Railroad and Aircraft directory contexts must not be inferred solely from function tags."
+  ]
+}

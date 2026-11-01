@@ -1,0 +1,85 @@
+Seattle PSERN monitoring research — checked 2026-10-30 Pacific
+
+Goal: validate native BSDR control-channel reception before voice following.
+No SDRTrunk bridge; no receiver, playlist, tuning or audio changes made by this research.
+
+Reference data
+PSERN: P25 Phase II simulcast, WACN BEE00, system 3AB.
+Start with Core Seattle/Eastside: RFSS 1, site 25 decimal (19 hex), NAC 3A5.
+Control candidates MHz: 851.8875, 852.8625, 853.8250, 854.2875.
+These are candidates, not confirmation of which is transmitting control now.
+Police dispatch TGIDs: 203 West, 205 North, 207 South, 209 East.
+Fire dispatch TGIDs: 109 channel 4, 111 alternate/channel 5.
+RadioReference marks these fire dispatch groups partially encrypted, while Seattle
+Fire's August 2026 announcement says dispatch 4/5 remain accessible. Treat received
+per-call encryption flags as authoritative; do not promise every call is clear.
+Seattle Fire response/EMS operational channels 1/2/3/6/7/8 are now encrypted.
+
+Existing local setup (verified configuration, NOT verified RF reception)
+/home/tapyinz/SDRTrunk/playlist/default.xml already contains Core's four candidates,
+CQPSK, ignore-data enabled, six traffic resources and Seattle Emergency Dispatch
+aliases. Its enabled channel is named Seattle Police North Dispatch (TG 205).
+Names do not prove actual filtering: inspect Listen settings/overlapping alias
+ranges before treating the channel name as a whitelist. A Perimeter backup is
+present but disabled. Preserve this file rather than replacing it.
+
+Minimal SDRTrunk reference setup
+One site configuration: P25 Phase 1 control decoder, LSM/CQPSK modulation; save
+and start. The application follows Phase 2 grants automatically. Begin with
+traffic limit zero if supported to inspect control only; otherwise keep traffic
+following disabled until lock is verified. Attach dispatch aliases for voice
+later. JMBE supplies voice conversion. Manual entry needs no RadioReference API
+subscription; integrated importing needs a Premium account.
+
+Hardware implication
+Core's listed carrier extremes 851.1375–854.4125 span 3.275 MHz (calculated).
+An ordinary RTL sampling 2.4 Msps cannot cover that whole site simultaneously.
+SDRTrunk can decode multiple in-band channels, but unavailable/out-of-band tuner
+resources can prevent calls. BSDR currently has ONE narrowband native decoding
+path: its wide FFT is a display, not a bank of concurrent voice demodulators.
+It can monitor control continuously OR retune to one voice carrier and return;
+retuning away necessarily misses control messages during the voice call.
+
+BSDR implementation plan (recommendation, not implemented here)
+1. Add one saved site preset with the candidate list and expected identity.
+2. Control-only mode: keep tuner on the selected candidate; disable voice/data
+   following while still decoding signalling. Try the next candidate on a
+   bounded timeout; retain a candidate only after fresh valid decoded messages.
+3. Show Searching / Sync / Verified control / Lost separately from worker Running.
+   Verification must use fresh CRC-valid status/signalling, matching identity,
+   decoded bandplan, counters and last-message age. Frequency or FFT is insufficient.
+4. Publish actual control grants into Events: TGID/alias, RF frequency, P1/P2,
+   TDMA slot, source ID when present and encryption when actually known.
+5. After control validation, allow dispatch selection and one-call following,
+   return-to-control, timeout/recovery; leave encrypted calls labelled, without
+   promising audio. Keep existing p Start/Stop and edit isolation.
+
+Code findings
+beta/native/receiver.cpp constructs -f1 -mq and adds -T for trunking. -f1 maps to
+a P25P1-only preset (frame_p25p2=0) in the cached DSD engine; Phase2 sync checks
+that flag. This needs correction/verification before claiming PSERN Phase2 voice.
+-mq selects QPSK. Do not copy SDRTrunk's Phase1-control choice as a Phase1-only
+native voice decoder setting: the APIs have different meanings.
+The current UI creates its control row from cc frequency alone and reads slot
+call views, not a full decoded grant history. It does not yet prove control lock.
+Published snapshot state already provides p2_wacn/p2_sysid/p2_rfssid/p2_siteid,
+p25_last_cc_msg_time_m and bandplan-related state. Consume snapshots only on the
+UI's existing single polling thread, check staleness across stops/restarts, and
+prefer validated event/history APIs over reading live decoder objects.
+
+Sources
+https://www.radioreference.com/db/sid/11628
+https://www.radioreference.com/db/site/39040
+https://psern.org/psern/
+https://fireline.seattle.gov/2026/08/18/seattle-fire-king-county-public-safety-agencies-encrypt-radio-channels-in-mid-august/
+https://github.com/DSheirer/sdrtrunk/wiki/User-Manual
+https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor
+https://github.com/DSheirer/sdrtrunk/wiki/JMBE
+Local: beta/native/receiver.cpp; cached dsd-neo/src/runtime/decode_mode.c;
+cached dsd-neo/src/dsp/dsd_frame_sync.c; include/dsd-neo/app_control/snapshot.h.
+
+2026-10-31 update: Phase 1-only startup issue above is fixed. BSDR now starts
+combined P1/P2 (-ft, then frame_dmr=0). Direct P2 carrier/replay supports
+--p25-phase 2 and optional --p25-system HEX11 identity. See bsdr-native.txt.
+P2 SACCH replay and engine slot/identity-gate tests passed, but live clear Phase 2
+voice and control-to-voice RF following remain unverified.

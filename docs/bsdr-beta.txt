@@ -1,0 +1,132 @@
+Current native receiver build and commands: docs/bsdr-native.txt
+The sections below describe the earlier UI/spectrum beta and its development.
+
+BSDR beta 0.1 -- simulated terminal interface
+
+Build: make -C beta
+Verify: make -C beta check
+Run: ./beta/bsdr
+Smoother spectrum: ./beta/bsdr --fps 60 (1-60, default 30)
+Live input: bsdr --rtl --fps 60 [--device INDEX_OR_SERIAL]
+
+This is a separate C++ beta executable inside the btop-based BSDR project.
+The existing upstream btop executable/build is retained. The beta uses a small
+independent terminal renderer with btop's panel/collector/input separation;
+it does not yet integrate with the original btop runner or a channel decoder.
+No new runtime dependencies beyond the C++ standard library and Linux/POSIX
+terminal APIs. Requires UTF-8, ANSI colors and at least 80 columns by 20 rows.
+
+Layout:
+  Small full-width spectrum at the top, titled with the simulated receiver name.
+  One full-width lower panel with Now Playing and Events pages.
+  Left/Right switches lower pages while the spectrum stays visible.
+  F9 or the top-right Settings button opens a separate full-screen panel.
+  Settings uses grey backgrounds and red accents; F9 or Esc returns.
+  There is no separate channel or events panel.
+
+Controls:
+  Tab / Shift+Tab switch the focused panel. 1/2 focus a panel directly.
+  Left/Right switch lower pages and focus the lower panel when not editing.
+  Now Playing and Events keep their own controls and settings.
+  A brighter outline identifies the focus. Click a panel to focus it.
+  Press an underlined gold letter in a setting name, or click its border
+  control, to edit the value in place. Keys are case insensitive and unique
+  across all settings, including the grouped Settings page. Assignment scans
+  each name for the first unused letter;
+  q is reserved for quitting. Assignments are stable across redraws and edits.
+  Only one editor exists across the app. While editing, focus changes and
+  other setting shortcuts are inactive. Typed letters belong to text fields.
+  The first typed character replaces the previous value. Left/Right, Home/End,
+  Backspace and Delete support corrections. Choices use arrows or Space.
+  Enter validates and applies; Escape cancels. Values stay unchanged until
+  Enter. Out-of-range input stays in edit mode with an error below the panels.
+  Numeric fields reject letters, extra decimal points, and misplaced signs.
+  Up/Down select Now Playing entries. q quits outside an editor; Ctrl+C exits.
+
+Simulation:
+  Spectrum peaks, frequencies, names, radio IDs, talkgroups and traffic are
+  demonstrations, not current receptions. Names are illustrative Seattle-area
+  labels. The 1.3-second update deliberately cycles through status colors to
+  make every state visible; it is not a model of a real decoder state machine.
+  Frequency and Sample rate change the displayed simulated spectrum scale.
+  Filter and Sort affect the table. Hold freezes simulated state changes.
+  Pause freezes event ingestion. Limit bounds retained event history.
+  Gain, Squelch, Volume, Mute and Recording store simulated settings only:
+  there is no live tuner, audio, DSP or file recording in this build.
+  Settings are session-only. The minimum layout places excess receiver controls
+  on the upper border. Smaller terminals preserve pending edits while showing
+  a resize prompt. Status colors remain intact on the selected row.
+
+SDRTrunk reference, inspected 2026-10-30:
+  https://github.com/DSheirer/sdrtrunk/blob/master/src/main/java/io/github/dsheirer/channel/metadata/ChannelMetadataPanel.java
+  setColors() and ColoredStateCellRenderer.
+  ACTIVE: blue on cyan; CALL: yellow on blue; CONTROL: blue on orange;
+  DATA: blue on green; ENCRYPTED: white on magenta; FADE: dark gray on light
+  gray; IDLE: dark gray on white; RESET: yellow on pink; TEARDOWN: white on
+  dark gray. Only the status field changes color, not the complete row.
+  These are independently expressed state/color mappings, not copied Java code.
+
+Verification:
+  Model self-test covers shortcut uniqueness, pending/commit/cancel behavior,
+  numeric grammar/ranges, choice confirmation, one editor, escape decoding,
+  and control hitbox visibility/overlap at five terminal sizes.
+  PTY test exercises actual terminal input, split escape sequences, numeric
+  filtering, commit/cancel, choices, resize and terminal restoration.
+
+Spectrum animation follows wall time at a default target of 30 FPS.
+--fps 60 requests 60 FPS; actual visible FPS depends on the terminal renderer.
+Only changed terminal rows are written. Decoder traffic remains on a separate
+1.3-second clock. Use text-only tty3 for testing; its tty-padding tmux session
+can be prepared before login and will attach through tty-camera-padding.
+
+Real RTL-SDR spectrum mode (2026-10-30):
+  bsdr --rtl --fps 60
+  --device accepts the rtl_sdr device index or serial; default 0.
+  The launcher uses isolated official Kali rtl-sdr/librtlsdr0 2.0.3-1 arm64
+  packages extracted to ~/.local/share/bsdr/rtl-runtime (no system install).
+  BSDR_RTL_SDR overrides the capture executable when running beta/bsdr directly.
+  Capture stderr: ~/.local/state/bsdr/rtl.log via launcher; /tmp/bsdr-rtl.log
+  when launched directly without BSDR_RTL_LOG. No IQ recordings are written.
+  A child rtl_sdr process streams unsigned interleaved 8-bit I/Q through a
+  bounded pipe. The UI continuously drains it, keeps the newest 2048-sample
+  complex window, subtracts DC, applies Hann window and radix-2 FFT, shifts DC
+  to center, normalizes to approximate dBFS and smooths display bins. The graph
+  spans -90..0 dBFS, not calibrated dBm. Max bin per terminal column preserves
+  narrow peaks. Skipping older windows for display is not USB loss telemetry.
+  Frequency/Gain/Sample rate changes restart capture with requested values.
+  Actual available frequencies/gain depend on tuner; rtl_sdr selects supported
+  gain and reports results in rtl.log. Disallowed sample-rate gap is rejected.
+  There is no live channel decoder/audio output. Now Playing is empty in this
+  mode; decoder/audio controls are marked N/A and cannot be edited. Squelch
+  does not hide spectrum. Pause/Limit apply to events. Simulation remains the
+  default mode unless --rtl is supplied. Real mode never generates fake RF or
+  fake calls; a missing/stalled/disconnected source shows its status and retries
+  every 3 seconds. Capture child is terminated/reaped on retune and exit.
+
+  Additional verification: known complex tone locates expected positive FFT
+  bin and amplitude with fragmented/odd reads; separate PTY source fixture
+  tests byte stream, real-mode UI without demo calls, restart on tuning,
+  disconnect status and capture-process cleanup. These are software tests,
+  not proof of physical RF reception. Initial physical rtl_test -t returned
+  'No supported devices found.' and lsusb/sysfs showed no USB devices.
+
+  API/format reference:
+  https://github.com/osmocom/rtl-sdr/blob/master/include/rtl-sdr.h
+
+Grouped settings (2026-10-30):
+  The full-screen Settings panel lists children beneath parent headers:
+  Receiver: Frequency, Gain, Sample rate. Decoder: Squelch, Hold.
+  Audio: Volume, Mute, Recording. Display: Filter, Sort. Events: Pause, Limit.
+  Two columns keep all groups visible at 80x20. The dashboard keeps its border
+  shortcuts. F9 opens/closes Settings and Esc returns when no editor is active.
+  The previous dashboard page and panel focus are preserved. During editing,
+  Enter applies and Esc cancels; F9 cannot interrupt a pending edit.
+  Keys are globally unique: f/g/s/a/i/o/v/m/r/h/p/l in setting-list order.
+  In particular Filter uses i and Sort uses o to avoid Frequency/Squelch.
+  Group headers do not open dialogs or change receiver state. Live spectrum
+  mode continues to disable settings whose decoder/audio backend is absent.
+
+Decoder architecture requirement:
+  BSDR must use a native self-contained decoder stack. No SDRTrunk bridge.
+  Native decoder integration remains in progress; this UI update adds no
+  decoding or audio capabilities.
