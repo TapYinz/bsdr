@@ -86,7 +86,9 @@ Native sources/dependencies used:
 To recover missing source caches, download those exact commits from GitHub's
 codeload endpoint and extract into the matching source directories. Preserve the
 licenses and attribution in beta/native/THIRD-PARTY.txt. The combined native
-application uses GPL-3.0-or-later; independent dashboard files keep their notices.
+application has GPL-3.0-or-later project terms; independent dashboard files keep
+their notices. See ../LICENSING.md for scope and unresolved upstream permission,
+compatibility and source-delivery findings; this is not blanket release clearance.
 
 Verification on this host:
   UI/model/PTTY/IQ-source regression tests passed. Terminal spectrum output in a

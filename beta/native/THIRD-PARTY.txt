@@ -8,7 +8,10 @@ mbelib-neo: https://github.com/arancormonk/mbelib-neo
 Commit 38428a648273acb8a1aac00c64e35fafefaa009f.
 See mbelib-neo/LICENSE and LICENSES for the component-specific terms.
 
-The native combined application is distributed under GPL-3.0-or-later.
+The native combined application has GPL-3.0-or-later project terms, subject to
+retained component terms and unresolved upstream permissions. This is not a
+blanket finding of GPL-compliant redistribution; see ../../LICENSING.md and
+../../legal/upstream/ for retained upstream licensing reviews.
 The independently written dashboard and RTL spectrum files retain their Apache-2.0 notices.
 Dependencies also include PFFFT, libusb, librtlsdr, PulseAudio client libraries,
 libsndfile and OpenSSL. Their source notices remain in the pinned build sources

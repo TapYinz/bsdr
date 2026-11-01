@@ -1,3 +1,13 @@
+# BSDR native terminal SDR receiver
+
+BSDR source is in [`beta/`](beta/); build and runtime documentation is in [`docs/bsdr-native.txt`](docs/bsdr-native.txt), with current profile behavior in [`docs/manual-profiles.txt`](docs/manual-profiles.txt).
+
+**Licensing:** GPL-3.0-or-later project terms for the native application, with retained Apache-2.0 and other component licenses. Read [LICENSING.md](LICENSING.md) for scope, attribution and unresolved upstream redistribution findings. The root license does not relicense inherited btop or third-party files.
+
+The original btop README follows, preserving its attribution and project information.
+
+---
+
 # ![btop++](Img/logo.png)
 
 <a href="https://repology.org/project/btop/versions">
