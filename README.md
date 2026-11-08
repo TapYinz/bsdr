@@ -1,5 +1,8 @@
 # BSDR native terminal SDR receiver
 
+Developed on mobile Linux using a OnePlus 6T running native Kali Linux (aarch64). This describes the development environment; receiver operation still requires the documented SDR hardware, dependencies, and configuration.
+
+
 BSDR source is in [`beta/`](beta/); build and runtime documentation is in [`docs/bsdr-native.txt`](docs/bsdr-native.txt), with current profile behavior in [`docs/manual-profiles.txt`](docs/manual-profiles.txt).
 
 **Licensing:** GPL-3.0-or-later project terms for the native application, with retained Apache-2.0 and other component licenses. Read [LICENSING.md](LICENSING.md) for scope, attribution and unresolved upstream redistribution findings. The root license does not relicense inherited btop or third-party files.
