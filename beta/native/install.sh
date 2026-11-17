@@ -42,3 +42,6 @@ if [ ! -e "$config/aliases.tsv" ]; then cp "$project/beta/config/aliases.tsv" "$
 # Examples stay outside the user's config, and are never selected automatically.
 mkdir -p "$prefix/profiles"
 cp "$project"/beta/config/profiles/*.ini "$prefix/profiles/"
+
+# Install the user app-menu entry and original BSDR artwork.
+python3 "$project/beta/native/install_desktop.py"

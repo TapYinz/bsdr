@@ -11,6 +11,16 @@ BSDR source is in [`beta/`](beta/); build and runtime documentation is in [`docs
 
 **Licensing:** GPL-3.0-or-later project terms for the native application, with retained Apache-2.0 and other component licenses. Read [LICENSING.md](LICENSING.md) for scope, attribution and unresolved upstream redistribution findings. The root license does not relicense inherited btop or third-party files.
 
+## App launcher
+
+Native installation also installs a BSDR app-menu entry using the project icon. To add or refresh the launcher for an existing installation:
+
+```sh
+python3 beta/native/install_desktop.py
+```
+
+The user-level launcher uses Foot with the `bsdr` app ID when available, or the desktop's default terminal otherwise. The command-line receiver still starts manually.
+
 ## BSDR screenshots
 
 Actual BSDR terminal captures in `--demo` mode at 120 × 28 characters. Profiles and listening choices are demonstration data; these images do not show live reception. Captured ANSI output is rendered to PNG with the original terminal colors.
