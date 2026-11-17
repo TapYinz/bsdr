@@ -1,0 +1,61 @@
+{
+  "mode": "--demo",
+  "terminal": {
+    "columns": 120,
+    "rows": 28
+  },
+  "font": "DejaVu Sans Mono 20",
+  "capture": "Actual BSDR PTY output decoded with pyte, rasterized with Pillow; no UI text edited. Fictional profile/aliases; no hardware or audio.",
+  "images": [
+    {
+      "file": "01-profile-setup.png",
+      "title": "Profile Setup",
+      "sha256": "0264485e3cce947e1f79acc9c0cb55454968bf04575e8c20fbc984b6a1edd297"
+    },
+    {
+      "file": "02-now-playing.png",
+      "title": "Now Playing",
+      "sha256": "dbc4cbbfbd2c93150eaa96b40b74f1627359f543e20bfc34789c96e4e84a5095"
+    },
+    {
+      "file": "03-aliases.png",
+      "title": "Aliases",
+      "sha256": "dd91fd3535f23682c96fe16c98a065e4d0d8139cc61b7c5261ad51d867806dc7"
+    },
+    {
+      "file": "04-events.png",
+      "title": "Events",
+      "sha256": "22dd18de92bcef8e88ad734fd811be0878fff7cfdefd8d03944b6797acb86acf"
+    },
+    {
+      "file": "05-settings.png",
+      "title": "Settings",
+      "sha256": "311a368c85ae88081ec1d42593911dfcfe6d4fa10b3a83190dd6ca27998371f6"
+    },
+    {
+      "file": "06-profile-selector.png",
+      "title": "Profile selector",
+      "sha256": "c8c44afa74dc70e19be12182cbe03a24df0cb5b554eeaa64a348776944f7c2d5"
+    },
+    {
+      "file": "07-system-sites.png",
+      "title": "System Edit site list",
+      "sha256": "cc557f25efb23e298a5b1be901420801b40fbe29530a754c3d83f415c0e52897"
+    },
+    {
+      "file": "08-site-editor.png",
+      "title": "Site setup editor",
+      "sha256": "21c7574ec4f6db86c2ee5cf07f9c532a9c1d448f13390595595fef8aac492893"
+    },
+    {
+      "file": "09-site-info.png",
+      "title": "Site Info",
+      "sha256": "8fcad75c3b363e22c172e944db1d3cbc6e469f35af566baae188ff529e805319"
+    },
+    {
+      "file": "10-profile-info.png",
+      "title": "Profile Info",
+      "sha256": "c8c136185ac379b62a22f1357a55c5ff9bb399c4cb673e1962acc768769309df"
+    }
+  ]
+}
