@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="Img/bsdr-logo.png" alt="BSDR logo" width="320">
+</p>
+
 # BSDR native terminal SDR receiver
 
 Developed on mobile Linux using a OnePlus 6T running native Kali Linux (aarch64). This describes the development environment; receiver operation still requires the documented SDR hardware, dependencies, and configuration.
