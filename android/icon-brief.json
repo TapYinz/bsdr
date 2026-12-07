@@ -1,0 +1,14 @@
+{
+  "project": "BSDR",
+  "purpose": "Android launcher icon repair",
+  "source": "Img/bsdr-logo.png",
+  "artwork": "Existing user-selected LocalSend logo, unchanged",
+  "request": "Black icon background; visually check launcher rendering",
+  "implementation": "Android adaptive icon with opaque #000000 background and 22% foreground inset",
+  "resources": ["res/mipmap-anydpi-v26/ic_launcher.xml", "res/drawable/launcher_foreground.xml", "res/values/colors.xml"],
+  "target": "OnePlus 7T HD1901 API36; Android min API28 arm64-v8a",
+  "verification": "Installed resource rendered using device AdaptiveIconDrawable mask at 128, 48 and 32px over light/dark surfaces; background asserted Color.BLACK",
+  "preview": "dist/icon-check10.png",
+  "selection_status": "installed beta10",
+  "provider": "Android native drawable renderer; no new raster artwork generated"
+}

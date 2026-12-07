@@ -1,0 +1,12 @@
+# Selected RadioReference examples checked 2026-10-31; not a complete system roster.
+# ID\tname\tagency\tdescription\ttag\tencryption
+31	Fire Dispatch	Fire / EMS	Everett	Fire Dispatch	clear
+33	Fire Dispatch	Fire / EMS	East County Fire Districts	Fire Dispatch	clear
+35	Fire Dispatch	Fire / EMS	North County Fire Districts	Fire Dispatch	clear
+335	Fire Dispatch	Fire / EMS	South County Fire Districts	Fire Dispatch	clear
+37	Fire TAC 1	Fire / EMS	Everett/Marysville Fire Primary Response	Fire Dispatch	clear
+39	Fire TAC 2	Fire / EMS	South County Fire Districts Primary Response	Fire-Tac	clear
+3783	WSP D7 Everett	Washington State Patrol	D7 Everett/West Snohomish County Dispatch	Law Dispatch	clear
+635	Everett PD Disp	Everett, City of	Everett Police Dispatch	Law Dispatch	encrypted
+675	North Disp	Snohomish County Sheriff's Office	North Dispatch	Law Dispatch	encrypted
+703	South PD 1 Disp	Snohomish County Sheriff's Office	South Police 1 Dispatch	Law Dispatch	encrypted

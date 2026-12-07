@@ -1,0 +1,31 @@
+{
+  "package": "org.tapyinz.bsdr",
+  "abi": "arm64-v8a",
+  "min_api": 28,
+  "target_api": 34,
+  "apk": "BSDR-Android-arm64-beta24.apk",
+  "sha256": "cba36df5d41841bd8fc530fe3628237f7fcdb6c7002463c1cdc331c18cef1ff5",
+  "native_sha256": "10d7ee50f39054b7135441225a9f206787f5c424434395174652e6d6c6ef2387",
+  "native_dependencies": [
+    "liblog.so",
+    "libaaudio.so",
+    "libandroid.so",
+    "libm.so",
+    "libdl.so",
+    "libc.so"
+  ],
+  "mode": "Native BSDR terminal + touch keys, in-process DSD P25 decoder, Android USB FD and AAudio",
+  "signing": "Development certificate; not a production release key",
+  "version_name": "0.3.0-android-beta24",
+  "version_code": 24,
+  "signer_certificate_sha256": "59f71647201401b94fef7e7536aa80710349caf28e2792f0b34cec40b2a60339",
+  "dex_sha256": "0e9b38a546be2f6c0e29a2e69e9eaeca9a2c0ec5e5a06a4c4c4a318bfa20c339",
+  "signature_verified": true,
+  "zip_integrity_verified": true,
+  "validation_device": "OnePlus 7T HD1901 / Android 16 API36",
+  "validation": [
+    "portrait: no header Rec, menu short tap cannot start, hold starts/continues, close/reopen/Refresh preserves recording, tap stops, fixed geometry",
+    "landscape: no header Rec, menu short tap cannot start, hold starts/continues, close/reopen/Refresh preserves recording, tap stops, fixed geometry"
+  ],
+  "live_manual_rate_rf_verified": false
+}

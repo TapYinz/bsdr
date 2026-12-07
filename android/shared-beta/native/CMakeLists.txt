@@ -1,0 +1,57 @@
+cmake_minimum_required(VERSION 3.20)
+project(bsdr_native LANGUAGES C CXX)
+set(CMAKE_CXX_STANDARD 20)
+set(DSD_ENABLE_TERMINAL_UI OFF CACHE BOOL "" FORCE)
+set(DSD_ENABLE_QT_UI OFF CACHE BOOL "" FORCE)
+set(DSD_ENABLE_API OFF CACHE BOOL "" FORCE)
+set(DSD_ENABLE_AIRSPY OFF CACHE BOOL "" FORCE)
+set(DSD_ENABLE_SOAPYSDR OFF CACHE BOOL "" FORCE)
+set(DSD_ENABLE_NATIVE OFF CACHE BOOL "" FORCE)
+set(DSD_WARNINGS_AS_ERRORS OFF CACHE BOOL "" FORCE)
+set(DSD_REQUIRE_RTLSDR ON CACHE BOOL "" FORCE)
+set(CMAKE_DISABLE_FIND_PACKAGE_CODEC2 ON CACHE BOOL "" FORCE)
+set(CMAKE_DISABLE_FIND_PACKAGE_CURL ON CACHE BOOL "" FORCE)
+set(CMAKE_DISABLE_FIND_PACKAGE_EXPAT ON CACHE BOOL "" FORCE)
+set(BUILD_TESTING ON CACHE BOOL "" FORCE)
+if(NOT BSDR_DECODER_SOURCE)
+  message(FATAL_ERROR "Set BSDR_DECODER_SOURCE to pinned DSD-neo source")
+endif()
+add_subdirectory(${BSDR_DECODER_SOURCE} decoder)
+# These symbols are deliberately interposed with --wrap. Keep their definitions
+# opaque to LTO so it cannot inline away the multi-channel grant hook or the
+# test-only Pulse capture boundary. Ordinary builds keep their existing flags.
+if(CMAKE_INTERPROCEDURAL_OPTIMIZATION AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  set_property(SOURCE pulse_bounded.cpp APPEND PROPERTY COMPILE_OPTIONS -fno-lto)
+  set_property(SOURCE "${BSDR_DECODER_SOURCE}/src/protocol/p25/p25_trunk_sm.c"
+    TARGET_DIRECTORY dsd-neo_proto_p25 APPEND PROPERTY COMPILE_OPTIONS -fno-lto)
+endif()
+add_executable(bsdr ../bsdr.cpp receiver.cpp pulse_bounded.cpp audio_test.cpp multi/worker.cpp multi/grant_hook.c)
+target_compile_definitions(bsdr PRIVATE BSDR_NATIVE=1)
+target_link_options(bsdr PRIVATE -Wl,--wrap=p25_sm_event)
+target_compile_options(bsdr PRIVATE -Wall -Wextra)
+target_link_libraries(bsdr PRIVATE dsd-neo_engine dsd-neo_app_control dsd-neo_feature_rtlsdr)
+set_target_properties(bsdr PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+find_library(BSDR_RTL_LIBRARY NAMES rtlsdr REQUIRED)
+target_link_libraries(bsdr PRIVATE ${BSDR_RTL_LIBRARY})
+target_compile_options(bsdr PRIVATE -UNDEBUG)
+
+# Isolated decoder-backed calibration check; never opens RTL or the host speaker.
+add_executable(bsdr_calibration_test EXCLUDE_FROM_ALL calibration_test.cpp receiver.cpp pulse_bounded.cpp)
+target_compile_options(bsdr_calibration_test PRIVATE -Wall -Wextra -UNDEBUG)
+target_link_libraries(bsdr_calibration_test PRIVATE dsd-neo_engine dsd-neo_app_control dsd-neo_feature_rtlsdr ${BSDR_RTL_LIBRARY})
+set_target_properties(bsdr_calibration_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+
+# Test-only PCM capture sink verifies catch-all muting without any audio server.
+add_executable(bsdr_other_alias_test EXCLUDE_FROM_ALL other_alias_test.cpp receiver.cpp)
+target_compile_options(bsdr_other_alias_test PRIVATE -Wall -Wextra -UNDEBUG)
+target_link_libraries(bsdr_other_alias_test PRIVATE dsd-neo_engine dsd-neo_app_control dsd-neo_feature_rtlsdr ${BSDR_RTL_LIBRARY})
+set_target_properties(bsdr_other_alias_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+
+add_executable(bsdr_multi_test EXCLUDE_FROM_ALL multi/test_multi.cpp multi/worker.cpp multi/grant_hook.c receiver.cpp pulse_bounded.cpp)
+target_compile_options(bsdr_multi_test PRIVATE -Wall -Wextra -UNDEBUG)
+target_link_options(bsdr_multi_test PRIVATE -Wl,--wrap=p25_sm_event -Wl,--wrap=pa_simple_new -Wl,--wrap=pa_simple_write -Wl,--wrap=pa_simple_free)
+target_link_libraries(bsdr_multi_test PRIVATE dsd-neo_engine dsd-neo_app_control dsd-neo_feature_rtlsdr ${BSDR_RTL_LIBRARY})
+set_target_properties(bsdr_multi_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+
+file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/libexec")
+configure_file(${CMAKE_CURRENT_SOURCE_DIR}/audio_access.py ${CMAKE_BINARY_DIR}/libexec/bsdr-audio-access.py COPYONLY)

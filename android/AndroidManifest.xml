@@ -1,0 +1,9 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.tapyinz.bsdr" android:versionCode="24" android:versionName="0.3.0-android-beta24">
+ <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="34"/>
+ <uses-feature android:name="android.hardware.usb.host" android:required="false"/>
+ <application android:label="BSDR" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:theme="@android:style/Theme.Material.NoActionBar" android:allowBackup="false" android:extractNativeLibs="true" android:debuggable="true">
+  <activity android:name=".MainActivity" android:launchMode="singleTask" android:exported="true" android:screenOrientation="fullSensor" android:configChanges="orientation|screenSize|keyboard|keyboardHidden" android:enableOnBackInvokedCallback="false" android:windowSoftInputMode="adjustResize">
+   <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+  </activity>
+ </application>
+</manifest>

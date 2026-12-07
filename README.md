@@ -11,6 +11,12 @@ BSDR source is in [`beta/`](beta/); build and runtime documentation is in [`docs
 
 **Licensing:** GPL-3.0-or-later project terms for the native application, with retained Apache-2.0 and other component licenses. Read [LICENSING.md](LICENSING.md) for scope, attribution and unresolved upstream redistribution findings. The root license does not relicense inherited btop or third-party files.
 
+## Android APK
+
+BSDR also has an Android app using the shared native receiver. Download the **[Android beta24 APK](https://github.com/TapYinz/bsdr/releases/tag/android-beta24)**, then read the **[Android installation and user guide](android/README.md)**. Requires Android 9+ and arm64-v8a; verified UI device: OnePlus 7T on Android 16. This is a development prerelease, with live RTL-SDR/manual-rate reception still awaiting qualification.
+
+Android wrapper source, its matching shared-code snapshot, build notes and verification record are under [`android/`](android/). The terminal receiver remains under [`beta/`](beta/).
+
 ## App launcher
 
 Native installation also installs a BSDR app-menu entry using the project icon. To add or refresh the launcher for an existing installation:

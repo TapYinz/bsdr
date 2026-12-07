@@ -1,0 +1,10 @@
+# Selected RadioReference examples checked 2026-10-31; not a complete system roster.
+# ID\tname\tagency\tdescription\ttag\tencryption
+203	SPD Disp. West	Seattle Police	Dispatch West	Law Dispatch	clear
+205	SPD Disp. North	Seattle Police	Dispatch North	Law Dispatch	clear
+207	SPD Disp South	Seattle Police	Dispatch South	Law Dispatch	clear
+209	SPD Disp East	Seattle Police	Dispatch East	Law Dispatch	clear
+109	SFD 4	Seattle Fire	Fire Dispatch 4 (Seattle Fire)	Fire Dispatch	partial
+111	SFD Disp Alt	Seattle Fire	SFD Alternate Dispatch (Trucks to FAC)	Fire Dispatch	partial
+1519	AMR Dispatch	King County	AMR Dispatch	EMS Dispatch	clear
+213	SPD DATA	Seattle Police	Wants & Warrants	Law Tac	encrypted

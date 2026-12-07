@@ -4,6 +4,7 @@ BSDR's project license for the native combined application is **GNU GPL version 
 
 ## Scope and existing grants
 
+- BSDR-specific Android application code and build glue under `android/` use the project GPL-3.0-or-later terms, except where an existing file or third-party notice specifies otherwise. The shared source snapshot retains its original notices.
 - BSDR-specific files under `beta/` and `docs/`, except files with an existing different license or third-party material, are offered under GPL-3.0-or-later.
 - `beta/bsdr.cpp` and `beta/rtl_input.hpp` retain their Apache-2.0 SPDX notices. Their inclusion in a GPLv3 native application does not remove their original Apache grants.
 - The inherited btop source, documentation and assets outside BSDR's additions retain their original licenses, copyright notices and attribution. The former root Apache license is preserved verbatim in [LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt). Vendored components, including fmt, retain their own terms.
