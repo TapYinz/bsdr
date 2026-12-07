@@ -1,0 +1,2 @@
+#!/bin/sh
+exec /usr/bin/clang --target=aarch64-linux-android28 --sysroot=/root/Projects/SDR/touch-ui/android-ndk-r25b/toolchains/llvm/prebuilt/linux-x86_64/sysroot -fuse-ld=lld "$@"

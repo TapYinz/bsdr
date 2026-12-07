@@ -4,7 +4,7 @@
 
 Deployment target: Android/Bionic `arm64-v8a`, min API 28, target/compile API 34. Validation device: OnePlus 7T HD1901, Android 16/API 36.
 
-The existing build host is Linux ARM64 inside the 7T's Kali chroot. Its build workspace is `/root/Projects/bsdr-android`; the retained kit is `/root/Projects/SDR/touch-ui`. The kit uses native Clang 21 with the NDK r25b Android sysroot/libc++ headers and compiler wrappers. Java packaging needs JDK tools, the Android 34 platform jar, D8, aapt, zipalign, apksigner and keytool. The Google x86_64 NDK compiler executables are not run on that ARM64 host.
+The existing build host is Linux ARM64 inside the 7T's Kali chroot. Its build workspace is `/root/Projects/bsdr-android`; the retained kit is `/root/Projects/SDR/touch-ui`. The retained compiler wrapper scripts are in [toolchain/](toolchain/); their absolute paths describe the verified host and must be adapted for another setup. The kit uses native Clang 21 with the NDK r25b Android sysroot/libc++ headers and compiler wrappers. Java packaging needs JDK tools, the Android 34 platform jar, D8, aapt, zipalign, apksigner and keytool. The Google x86_64 NDK compiler executables are not run on that ARM64 host.
 
 The verified development build uses `-O2 -march=armv8-a -mtune=cortex-a76`, static dependencies and C++17 staging for the kit's libc++ headers. LTO/PGO tuning was not introduced for this publication: it distributes the existing verified artifact unchanged. No Linux receiver binary was rebuilt or replaced.
 
