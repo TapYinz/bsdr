@@ -1,8 +1,10 @@
 # BSDR for Android
 
-[Download Android beta55](https://github.com/TapYinz/bsdr/releases/tag/android-beta55) and select **BSDR-Android-arm64-beta55.apk**. The release includes checksums, the project snapshot, and the decoder sources.
+[Download Android beta57](https://github.com/TapYinz/bsdr/releases/tag/android-beta57) and select **BSDR-Android-arm64-beta57.apk**. The release includes checksums, the project snapshot, and the decoder sources.
 
 This private development prerelease runs on Android 9 or newer (API 28+) on 64-bit ARM devices. The app uses the existing development certificate with debugging disabled. Install over a compatible earlier build to preserve settings. Back up your profiles before uninstalling.
+
+**Input → Playback** lists recordings in panel 2. Tap a recording to open the player. Back returns to the selected row. Tuning, bookmarks and exit confirmation also use panel 2. Android handles USB permissions and the export file picker.
 
 ## Start listening
 
@@ -16,7 +18,7 @@ Use **Profiles → Demo** for simulated calls without a receiver. Use **Input �
 - [Single-frequency tuning and bookmarks](SINGLE.md)
 - [Recording and synchronized playback](RECORDING.md)
 - [Build instructions](BUILDING.md)
-- [Package identity and verification](releases/beta55.json)
+- [Package identity and verification](releases/beta57.json)
 - [Licensing and outstanding issues](../LICENSING.md)
 
-The beta55 preview passed the native self-test and portrait and landscape button checks on a OnePlus 7T. Live site switching and compatibility with other hardware remain unverified. See the [historical beta24 guide](BETA24.md) for the earlier interface.
+The beta57 preview passed the native self-test and portrait and landscape button checks on a OnePlus 7T. Live site switching and compatibility with other hardware remain unverified. See the [historical beta24 guide](BETA24.md) for the earlier interface.

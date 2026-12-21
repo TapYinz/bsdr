@@ -1,7 +1,7 @@
 package org.tapyinz.bsdr;
 
 import android.app.Activity;
-import android.app.AlertDialog;
+import android.widget.FrameLayout;
 import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
@@ -14,9 +14,10 @@ import android.hardware.usb.UsbManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
+import android.view.KeyEvent;
 import android.view.WindowManager;
-import android.widget.LinearLayout;
-import android.widget.Toast;
+
+
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.File;
@@ -26,7 +27,40 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public final class MainActivity extends Activity {
- private TerminalView terminal;
+ TerminalView terminal;
+ private FrameLayout outer;
+ private View replay;
+ void showReplay(View content){
+  replay=content;
+  content.setClickable(true);
+  outer.addView(content,new FrameLayout.LayoutParams(-1,-1));
+  terminal.setReplayDismiss(()->player.close());
+  placeReplay();
+ }
+ private void placeReplay(){
+  if(replay==null)return;
+  FrameLayout.LayoutParams params=(FrameLayout.LayoutParams)replay.getLayoutParams();
+  int top=terminal.panelTop();
+  if(params.topMargin!=top){params.topMargin=top;replay.setLayoutParams(params);}
+ }
+ void hideReplay(){
+  terminal.setReplayDismiss(null);
+  outer.removeView(replay);replay=null;player=null;terminal.requestFocus();
+ }
+ @Override public boolean dispatchKeyEvent(KeyEvent event){
+  if(player==null)return super.dispatchKeyEvent(event);
+  int code=event.getKeyCode();
+  if(code==KeyEvent.KEYCODE_BACK || code==KeyEvent.KEYCODE_ESCAPE ||
+     code==KeyEvent.KEYCODE_ENTER || code==KeyEvent.KEYCODE_NUMPAD_ENTER || code==KeyEvent.KEYCODE_DPAD_CENTER){
+   if(event.getAction()==KeyEvent.ACTION_UP && !event.isCanceled()){
+    if(code==KeyEvent.KEYCODE_BACK || code==KeyEvent.KEYCODE_ESCAPE)player.close();
+    else player.toggle();
+   }
+   return true;
+  }
+  if(terminal.hasFocus() && !event.isSystem())return true;
+  return super.dispatchKeyEvent(event);
+ }
  float playingZoom(){return terminal.playingZoom();}
  SessionPlayer player;
  private File pendingExport;
@@ -76,10 +110,11 @@ public final class MainActivity extends Activity {
  @Override public void onCreate(Bundle state){super.onCreate(state);previewOrientation(getIntent());
   getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN,WindowManager.LayoutParams.FLAG_FULLSCREEN);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
   usb=(UsbManager)getSystemService(USB_SERVICE);silentReplay=getPackageName().endsWith(".preview")&&getIntent().getBooleanExtra("test_replay",false);
-  LinearLayout outer=new LinearLayout(this);outer.setOrientation(LinearLayout.VERTICAL);outer.setBackgroundColor(Color.rgb(12,16,21));
+  outer=new FrameLayout(this);outer.setBackgroundColor(Color.rgb(12,16,21));
   terminal=new TerminalView(this);terminal.tuner=new SingleTuner(this,terminal);
   terminal.previewKeyboard=getPackageName().endsWith(".preview")&&getIntent().getBooleanExtra("test_keyboard",false);
-  outer.addView(terminal,new LinearLayout.LayoutParams(-1,0,1));
+  outer.addView(terminal,new FrameLayout.LayoutParams(-1,-1));
+  terminal.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->placeReplay());
   terminal.setInputAction(this::showInputs);
   setContentView(outer);terminal.requestFocus();
   if(getPackageName().endsWith(".preview")&&getIntent().getBooleanExtra("test_icon",false))try{IconCheck.export(this);}catch(Exception e){android.util.Log.e("BSDR","Icon check failed",e);}
@@ -89,7 +124,7 @@ public final class MainActivity extends Activity {
   }catch(Exception e){message("Could not install bundled profiles: "+e.getMessage());}
   switchSession(null);
  }
- private void message(String text){runOnUiThread(()->Toast.makeText(this,text,Toast.LENGTH_LONG).show());}
+ void message(String text){runOnUiThread(()->terminal.notice(text));}
  private void copyAssets(String name,File destination)throws Exception{destination.mkdirs();for(String entry:getAssets().list(name)){File out=new File(destination,entry);if(out.exists())continue;try(InputStream in=getAssets().open(name+"/"+entry);FileOutputStream stream=new FileOutputStream(out)){byte[] bytes=new byte[16384];int n;while((n=in.read(bytes))>0)stream.write(bytes,0,n);}}}
  private boolean supported(UsbDevice d){for(int[] pair:RtlIds.PAIRS)if(pair[0]==d.getVendorId()&&pair[1]==d.getProductId())return true;return false;}
  private void showInputs(){
@@ -134,7 +169,7 @@ public final class MainActivity extends Activity {
    finally{changing=false;}
   });
  }
- @Override public void onBackPressed(){if(terminal.dismissPanelMenu())return;String text=terminal.snapshot();if(terminal.editingField()||text.contains("2 Profiles")||text.contains("2 Settings")||text.contains("1 Profiles")||text.contains("1 Profile Setup")||text.contains("EDIT ")||text.contains("PROFILE SETUP /")||text.contains("SYSTEM EDIT /")||text.contains("MANUAL LISTENING PROFILES")||text.contains("WHO YOU MAY HEAR")||text.contains("F9 / Esc Back")){terminal.send("\033");return;}new AlertDialog.Builder(this).setTitle("Close BSDR").setMessage("Stop reception and close BSDR?").setNegativeButton("Cancel",null).setPositiveButton("Close",(dialog,which)->finish()).show();}
+ @Override public void onBackPressed(){if(player!=null){player.close();return;}if(terminal.closeChoices()||terminal.dismissPanelMenu())return;String text=terminal.snapshot();if(terminal.editingField()||text.contains("2 Profiles")||text.contains("2 Settings")||text.contains("1 Profiles")||text.contains("1 Profile Setup")||text.contains("EDIT ")||text.contains("PROFILE SETUP /")||text.contains("SYSTEM EDIT /")||text.contains("MANUAL LISTENING PROFILES")||text.contains("WHO YOU MAY HEAR")||text.contains("F9 / Esc Back")){terminal.send("\033");return;}terminal.list("Close BSDR?",new String[]{"Cancel","Stop reception and close BSDR"},0,i->{if(i==1)finish();});}
  @Override protected void onPause(){if(player!=null)player.pause();terminal.cancelRecordingHold();super.onPause();}
- @Override protected void onDestroy(){if(player!=null)player.close();destroyed=true;unregisterReceiver(devices);sessions.execute(()->{Native.stop();if(connection!=null)connection.close();});sessions.shutdown();super.onDestroy();}
+ @Override protected void onDestroy(){destroyed=true;if(player!=null)player.release();unregisterReceiver(devices);sessions.execute(()->{Native.stop();if(connection!=null)connection.close();});sessions.shutdown();super.onDestroy();}
 }

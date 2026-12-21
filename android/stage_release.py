@@ -16,3 +16,6 @@ for target,name,digest in [
     shutil.copyfile(root/'fec'/name,stage/target)
 subprocess.run([sys.executable,root/'patch_decoder.py','--source',stage],check=True)
 subprocess.run([sys.executable,root/'patch_iq.py',stage],check=True)
+
+# Apply only to the verified, private Android copy after IQ and FEC changes.
+subprocess.run(['patch','--batch','--forward','--fuzz=0','-p1','-i',root/'without-tetra.patch'],cwd=stage,check=True)

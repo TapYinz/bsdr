@@ -1,16 +1,12 @@
 package org.tapyinz.bsdr;
 
-import android.app.AlertDialog;
 import android.content.SharedPreferences;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.graphics.Typeface;
-import android.text.InputType;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
-import android.view.WindowManager;
-import android.widget.EditText;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Locale;
@@ -205,16 +201,17 @@ final class SingleTuner {
         else if(a.equals("steps")){
             String[] labels=new String[steps.length];
             for(int i=0;i<steps.length;i++)labels[i]=interval(steps[i]);
-            new AlertDialog.Builder(activity).setTitle("Tuning step").setItems(labels,(d,i)->{
+            view.list("Tuning step",labels,java.util.Arrays.binarySearch(steps,step),i->{
                 place=-1;step=steps[i];saveDial();view.invalidate();
-            }).show();
+            });
         }else if(a.startsWith("load")){
             JSONObject b=bookmarks.optJSONObject(Integer.parseInt(a.substring(4)));
             select(b.optInt("mode"),b.optInt("hz"));
         }else if(a.startsWith("remove")){
             int i=Integer.parseInt(a.substring(6));
-            new AlertDialog.Builder(activity).setTitle("Remove "+bookmarks.optJSONObject(i).optString("name")+"?")
-              .setNegativeButton("Cancel",null).setPositiveButton("Remove",(d,k)->{bookmarks.remove(i);saveList();}).show();
+            view.list("Remove "+bookmarks.optJSONObject(i).optString("name")+"?",new String[]{"Cancel","Remove bookmark"},0,choice->{
+                if(choice==1){bookmarks.remove(i);saveList();}
+            });
         }
     }
     private float heldCenter(String action){
@@ -223,15 +220,7 @@ final class SingleTuner {
     }
     private void saveList(){prefs.edit().putString("channels",bookmarks.toString()).apply();view.invalidate();}
     private void entry(boolean saving){
-        EditText input=new EditText(activity);
-        input.setSingleLine();
-        input.setInputType(saving?InputType.TYPE_CLASS_TEXT:InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);
-        input.setText(mhz(hz));input.selectAll();
-        AlertDialog dialog=new AlertDialog.Builder(activity).setTitle(saving?"Bookmark "+names[mode]+" · "+mhz(hz):"Frequency in MHz")
-            .setView(input).setPositiveButton(saving?"Save":"Tune",null).setNegativeButton("Cancel",null).show();
-        dialog.setCanceledOnTouchOutside(true);
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-            String raw=input.getText().toString().trim();
+        view.entry(saving?"Bookmark "+names[mode]+" · "+mhz(hz):"Frequency in MHz",mhz(hz),!saving,raw->{
             if(saving){
                 try{
                     JSONObject item=new JSONObject().put("name",raw.isEmpty()?mhz(hz):raw).put("mode",mode).put("hz",hz);
@@ -240,24 +229,17 @@ final class SingleTuner {
                         if(old.optInt("hz")==hz && old.optInt("mode")==mode)bookmarks.remove(i);
                     }
                     bookmarks.put(item);scroll=bookmarks.length()-1;saveList();
-                }catch(JSONException ex){input.setError("Could not save");return;}
+                }catch(JSONException ex){return "Could not save";}
             }else{
                 try{
                     if(!raw.matches("[0-9]{1,4}([.,][0-9]{1,6})?"))throw new NumberFormatException();
                     int value=new BigDecimal(raw.replace(',','.')).movePointRight(6).intValueExact();
                     if(value<24000000||value>1766000000)throw new NumberFormatException();
                     tune(value);
-                }catch(ArithmeticException|NumberFormatException ex){input.setError("Enter 24 to 1766 MHz, up to six decimals");return;}
+                }catch(ArithmeticException|NumberFormatException ex){return "Enter 24 to 1766 MHz, up to six decimals";}
             }
-            dialog.dismiss();
+            return null;
         });
-        input.setOnEditorActionListener((v,action,event)->{
-            if(event==null || event.getAction()==KeyEvent.ACTION_DOWN)
-                dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
-            return true;
-        });
-        input.requestFocus();
-        if(dialog.getWindow()!=null)dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
     }
     void debug(JSONObject state)throws JSONException{
         state.put("singleMode",mode).put("tuneHz",hz).put("bookmarks",bookmarks.length());

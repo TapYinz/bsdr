@@ -1,7 +1,5 @@
 package org.tapyinz.bsdr;
 
-import android.app.AlertDialog;
-import android.app.Dialog;
 import android.graphics.Typeface;
 import android.media.MediaPlayer;
 import android.view.*;
@@ -13,7 +11,6 @@ import org.json.*;
 
 final class SessionPlayer {
     private final MainActivity owner;
-    private final Dialog dialog;
     private final MediaPlayer audio=new MediaPlayer();
     private final SeekBar seek;
     private final TextView status,play;
@@ -51,21 +48,23 @@ final class SessionPlayer {
     static File wav(File data){
         return new File(data.getParentFile(),data.getName().replaceFirst("\\.bsdr$", ".wav"));
     }
-    static void choose(MainActivity owner){
+    static void choose(MainActivity owner){choose(owner,null);}
+    private static void choose(MainActivity owner,File previous){
         File folder=new File(owner.getFilesDir(),"state/bsdr/recordings");
         File[] files=folder.listFiles(f->f.getName().endsWith(".bsdr") && wav(f).length()>44);
-        if(files==null || files.length==0){
-            Toast.makeText(owner,"No sessions yet. Hold Rec to start, tap to stop.",Toast.LENGTH_LONG).show();
-            return;
+        final File[] sessions=files==null?new File[0]:files;
+        Arrays.sort(sessions,(a,b)->Long.compare(b.lastModified(),a.lastModified()));
+        String[] labels=new String[sessions.length];
+        for(int i=0;i<sessions.length;i++){
+            String name=sessions[i].getName().replaceFirst("^BSDR-","").replaceFirst("\\.bsdr$","");
+            name=name.replaceFirst("^(........)-(..)(..)(..)","$1  $2:$3:$4")
+                     .replaceFirst("^([0-9]{4})([0-9]{2})([0-9]{2})","$1-$2-$3");
+            labels[i]=name+"\t"+time((int)((wav(sessions[i]).length()-44)/96));
         }
-        Arrays.sort(files,(a,b)->Long.compare(b.lastModified(),a.lastModified()));
-        String[] labels=new String[files.length];
-        for(int i=0;i<files.length;i++){
-            String name=files[i].getName();
-            labels[i]=name.substring(5,name.length()-5)+"   "+time((int)((wav(files[i]).length()-44)/96));
-        }
-        new AlertDialog.Builder(owner).setTitle("BSDR recordings").setItems(labels,
-            (d,i)->new SessionPlayer(owner,files[i])).setNegativeButton("Close",null).show();
+        owner.terminal.list("Recordings",labels,Math.max(0,Arrays.asList(sessions).indexOf(previous)),i->{
+            if(owner.terminal.canPlay())new SessionPlayer(owner,sessions[i]);
+            else owner.message("Stop recording and reception before playback.");
+        });
     }
     static String time(int ms){
         return String.format(Locale.US,"%02d:%02d",ms/60000,ms/1000%60);
@@ -85,13 +84,12 @@ final class SessionPlayer {
     }
     private SessionPlayer(MainActivity activity,File file){
         owner=activity;data=file;
-        dialog=new Dialog(owner,android.R.style.Theme_Material_NoActionBar_Fullscreen);
         LinearLayout layout=new LinearLayout(owner);
         layout.setOrientation(LinearLayout.VERTICAL);layout.setBackgroundColor(0xff0d1116);
         layout.setPadding(14,14,14,14);
         LinearLayout bar=new LinearLayout(owner);
         play=label("[Play]",0xffffad50);
-        TextView end=label("[Close]",0xff59e0da),save=label("[Export]",0xff59e0da);
+        TextView end=label("[Back]",0xff59e0da),save=label("[Export]",0xff59e0da);
         status=label("Loading…",0xff9bafbf);
         int height=Math.round(46*owner.getResources().getDisplayMetrics().density);
         for(TextView v:new TextView[]{play,save,end,status}){
@@ -117,20 +115,14 @@ final class SessionPlayer {
         layout.addView(panels,new LinearLayout.LayoutParams(-1,0,1));
         layout.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
             if(r-l==or-ol && b-t==ob-ot)return;
-            boolean wide=r-l>b-t;
+            boolean wide=owner.terminal.getWidth()>owner.terminal.getHeight();
             panels.setOrientation(wide?LinearLayout.HORIZONTAL:LinearLayout.VERTICAL);
             for(View part:new View[]{now,past})part.setLayoutParams(wide?
                 new LinearLayout.LayoutParams(0,-1,part==now?1.2f:1):new LinearLayout.LayoutParams(-1,0,1));
         });
-        dialog.setContentView(layout);
-        dialog.setOnDismissListener(d->{
-            closed=true;seek.removeCallbacks(update);audio.release();
-            if(timeline!=null)try{timeline.close();}catch(IOException ignored){}
-            owner.player=null;
-        });
         owner.player=this;
-        dialog.show();
-        end.setOnClickListener(v->dialog.dismiss());
+        owner.showReplay(layout);
+        end.setOnClickListener(v->close());
         save.setOnClickListener(v->{pause();owner.exportRecording(data);});
         play.setOnClickListener(v->{
             if(!ready)return;
@@ -156,10 +148,21 @@ final class SessionPlayer {
     void pause(){
         if(ready && !closed && audio.isPlaying()){audio.pause();play.setText("[Play]");}
     }
-    void close(){dialog.dismiss();}
+    void toggle(){if(ready && !closed)play.performClick();}
+    void close(){
+        if(closed)return;
+        release();
+        choose(owner,data);
+    }
+    void release(){
+        if(closed)return;
+        closed=true;seek.removeCallbacks(update);audio.release();
+        if(timeline!=null)try{timeline.close();}catch(IOException ignored){}
+        owner.hideReplay();
+    }
     private void fail(){
         if(closed)return;
-        dialog.dismiss();Toast.makeText(owner,"Cannot read this recording",Toast.LENGTH_LONG).show();
+        close();owner.message("Cannot read this recording");
     }
     // Keep event history and offsets. Read just the call snapshot at the playhead.
     private void load(){

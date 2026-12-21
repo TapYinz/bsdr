@@ -1,0 +1,50 @@
+"""Run in idle offline preview with test_capture. Use only the isolated preview."""
+from device_single import rotate,inp,press,wait,menu,tile,point,ready
+import time
+
+def panel(title):
+    return wait(lambda t,l:t.get('panelTitle','')==title)
+def choose(s,row):
+    inp('tap',*point(s,s['originX']+s['cw']*10,s['panelStart']+s['panelPitch']*(row+.5)))
+def key(label):
+    s=wait(lambda t,l:any(k['label']==label for k in t['keys']))
+    k=next(k for k in s['keys'] if k['label']==label)
+    inp('tap',*point(s,(k['left']+k['right'])/2,(k['top']+k['bottom'])/2))
+    time.sleep(.12)
+
+s=rotate('portrait')
+inp('keyevent',4)
+panel('Close BSDR?')
+inp('keyevent',4)
+panel('')
+tile(menu(s),1)
+s=wait(lambda t,l:t['singleMode']>0 and 'steps' in t['dialControls'])
+count=s['bookmarks']
+press('steps')
+s=panel('Tuning step')
+inp('keyevent',123)
+wait(lambda t,l:t.get('panelIndex')==14)
+inp('keyevent',66)
+panel('')
+print('PASS exit cancellation, steps, hardware selection')
+press('enter')
+panel('Frequency in MHz')
+key('1'); key('Enter')
+wait(lambda t,l:bool(t.get('panelError')))
+for k in ['2','3','.','4','5','Enter']:key(k)
+wait(lambda t,l:t['tuneHz']==123450000 and not t.get('panelTitle'))
+print('PASS validation and numeric tuning')
+rotate('landscape')
+press('save')
+for k in ['t','e','s','t','Enter']:key(k)
+s=wait(lambda t,l:t['bookmarks']==count+1 and 'remove'+str(count) in t['dialControls'])
+press('remove'+str(count))
+panel('Remove test?')
+inp('keyevent',4)
+panel('')
+press('remove'+str(count))
+choose(panel('Remove test?'),1)
+wait(lambda t,l:t['bookmarks']==count and not t.get('panelTitle'))
+print('PASS bookmark save, cancel and deletion')
+press('mode0')
+wait(lambda t,l:t['singleMode']==0)

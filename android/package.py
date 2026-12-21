@@ -27,7 +27,7 @@ res=resources/'drawable-nodpi';res.mkdir(parents=True,exist_ok=True);shutil.copy
 assets=build/'assets';shutil.copytree(root/'assets',assets,dirs_exist_ok=True);(assets/'profiles').mkdir(parents=True,exist_ok=True);(assets/'licenses').mkdir(exist_ok=True)
 for p in (root/'shared-beta/config/profiles').iterdir():
  if p.suffix in ('.ini','.tsv'):shutil.copy2(p,assets/'profiles'/p.name)
-license_roots=[(project,'BSDR'),(base/'sources/dsd-neo','DSD-neo'),(base/'sources/mbelib-neo','mbelib-neo'),(base/'sources/openssl-3.5.4','OpenSSL'),(base/'sources/libsndfile-1.2.2','libsndfile'),(base/'sources/dsd_pffft-src','PFFFT'),(base/'sources/dsd_tetra_crypto-src','TETRA-crypto'),(base/'sources/dsd-neo/android/third_party/libusb','libusb'),(base/'sources/dsd-neo/android/third_party/librtlsdr','librtlsdr')]
+license_roots=[(project,'BSDR'),(base/'sources/dsd-neo','DSD-neo'),(base/'sources/mbelib-neo','mbelib-neo'),(base/'sources/openssl-3.5.4','OpenSSL'),(base/'sources/libsndfile-1.2.2','libsndfile'),(base/'sources/dsd_pffft-src','PFFFT'),(base/'sources/dsd-neo/android/third_party/libusb','libusb'),(base/'sources/dsd-neo/android/third_party/librtlsdr','librtlsdr')]
 for directory,label in license_roots:
  if directory.exists():
   for p in directory.iterdir():
@@ -49,6 +49,10 @@ if args.preview:
 subprocess.run(['aapt','package' ,'-f','-M',str(manifest),'-S',str(build/'res'),'-A',str(assets),'-I',str(jar),'-F',str(build/'resources.apk')],check=True)
 if args.check_shell:print('PASS Android Java/D8/manifest/resources shell');raise SystemExit(0)
 lib=base/'native-build/libbsdr_android.so';assert lib.exists(),lib
+# Fail closed on a stale decoder from an earlier workspace.
+symbols=subprocess.check_output(['nm','-C',str(lib)],text=True)
+if 'dsd_engine_run_with_lifecycle' not in symbols or 'tetra' in symbols.lower() or b'tetra' in lib.read_bytes().lower():
+ raise SystemExit('Expected an unstripped BSDR receiver without TETRA. Rebuild the Android native library.')
 elf=subprocess.check_output(['readelf','-d',str(lib)],text=True)
 import re
 needed=re.findall(r'NEEDED.*\[([^]]+)\]',elf)
@@ -61,7 +65,7 @@ with zipfile.ZipFile(build/'resources.apk') as source,zipfile.ZipFile(unsigned,'
 subprocess.run(['zipalign','-f','4',str(unsigned),str(build/'aligned.apk')],check=True)
 dist=base/'dist';dist.mkdir(exist_ok=True)
 suffix='-preview' if args.preview else '-unsigned' if args.unsigned else ''
-apk=dist/('BSDR-Android-arm64-beta55'+suffix+'.apk')
+apk=dist/('BSDR-Android-arm64-beta57'+suffix+'.apk')
 if args.unsigned:
  shutil.copyfile(build/'aligned.apk',apk)
 else:

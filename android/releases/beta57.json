@@ -1,0 +1,24 @@
+{
+  "package": "org.tapyinz.bsdr",
+  "abi": "arm64-v8a",
+  "min_api": 28,
+  "target_api": 34,
+  "apk": "BSDR-Android-arm64-beta57.apk",
+  "sha256": "fb83b3091b36957632b1cadf88e6a75b1d58b70a2ab1b54a943b906b47fb294e",
+  "native_sha256": "7416eee63fc0c28dd09e8e3e09e385b6f1e14687b0e5ace5d0fcf137dc3bd376",
+  "native_dependencies": [
+    "liblog.so",
+    "libaaudio.so",
+    "libandroid.so",
+    "libm.so",
+    "libdl.so",
+    "libc.so"
+  ],
+  "mode": "Native BSDR terminal + touch keys, in-process DSD P25 decoder, Android USB FD and AAudio",
+  "signing": "Development certificate; not a production release key",
+  "version_code": 57,
+  "version_name": "0.3.0-android-beta57",
+  "debuggable": false,
+  "signer_certificate_sha256": "59f71647201401b94fef7e7536aa80710349caf28e2792f0b34cec40b2a60339",
+  "validation": "HD1901 beta57 Android native core self-test 0. Offline preview panel menus, numeric tuning, bookmarks, close confirmation, Demo WAV and data, recording list, replay, Back, rotation and swipe tested. No live RF tests."
+}

@@ -28,7 +28,7 @@ with tempfile.TemporaryDirectory(prefix='bsdr-capture-plan-') as work:
 constexpr int kMaxDownsamplePasses=10,kCaptureFrequencyOutOfRange=-5;
 constexpr long long kMinCaptureRateHz=225000,kMaxCaptureRateHz=3200000;
 constexpr float kMonitorDiscriminatorOutputScale=0.318309886f;
-struct demod_state {int rate_in=48000,downsample_passes=0,capture_rate_device_forced=0,rate_out=0,post_downsample=1;float output_scale=0;} demod;
+struct demod_state {int bsdr_input_hz=0,rate_in=48000,downsample_passes=0,capture_rate_device_forced=0,rate_out=0,post_downsample=1;float output_scale=0;} demod;
 void* rtl_device_handle=nullptr;uint32_t hardwareRate=0,storedRate=0,storedFreq=0;
 int rtl_device_nearest_supported_rate(void*,uint32_t request,uint32_t* actual){*actual=hardwareRate?hardwareRate:request;return 0;}
 int capture_frequency_for_rate(uint32_t center,uint32_t rate,uint32_t* freq){*freq=center+rate/4;return 0;}

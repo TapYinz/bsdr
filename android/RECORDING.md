@@ -4,7 +4,7 @@ Hold **Rec** in panel 1 until the dot turns red. Tap **Rec** to finish. Switchin
 
 Each session pairs a mono 48 kHz, 16-bit WAV with a matching .bsdr timeline. The WAV captures audio sent to Android by BSDR, including quiet intervals. Demo has simulated calls and no voice audio. Muted or unavailable audio cannot be recovered from the timeline. Allow about 346 MB per hour for audio plus the timeline. A session stops at six hours, or sooner on a write or buffer error.
 
-Stop reception and recording, then choose **Input → Playback**. Pick a session and press **Play**. Scrub the time bar or tap an event to jump to its recorded position. Now Playing shows the call table at that point. Events lists history up to the playhead, newest first. Multiple events from the same update share a position.
+Stop reception and recording, then choose **Input → Playback**. Panel 2 lists recordings newest first. Tap a session or use the arrow keys and Enter to open it, then press **Play**. Back returns to the selected recording in the list. Scrub the time bar or tap an event to jump to its recorded position. Now Playing shows the call table at that point. Events lists history up to the playhead, newest first. Multiple events from the same update share a position.
 
 **Export** uses Android's file picker to save a ZIP containing both files. Export before clearing app data or uninstalling. The player opens recordings in BSDR's local library.
 

@@ -17,7 +17,6 @@ cmake -S "$here/native" -B "$base/native-build" -G Ninja \
  -DCMAKE_TOOLCHAIN_FILE="$base/android-arm64.cmake" -DCMAKE_HAVE_LIBC_PTHREAD=1 -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
  -DBSDR_PORTED_BETA="$base/ported-beta" -DCMAKE_PREFIX_PATH="$base/prefix" -DBSDR_DSD_SOURCE="$decoder" \
  -DFETCHCONTENT_SOURCE_DIR_DSD_PFFFT="$base/sources/dsd_pffft-src" \
- -DFETCHCONTENT_SOURCE_DIR_DSD_TETRA_CRYPTO="$base/sources/dsd_tetra_crypto-src" \
  -DOPENSSL_ROOT_DIR="$base/prefix" -DOPENSSL_USE_STATIC_LIBS=TRUE \
  -DOPENSSL_CRYPTO_LIBRARY="$base/prefix/lib/libcrypto.a" \
  -DOPENSSL_SSL_LIBRARY="$base/prefix/lib/libssl.a" \

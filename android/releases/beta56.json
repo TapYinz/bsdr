@@ -1,0 +1,24 @@
+{
+  "package": "org.tapyinz.bsdr",
+  "abi": "arm64-v8a",
+  "min_api": 28,
+  "target_api": 34,
+  "apk": "BSDR-Android-arm64-beta56.apk",
+  "sha256": "64b82c2e23c35a8839f4794d710b3db01916fde3ba9f088ea957639a86177cd7",
+  "native_sha256": "7416eee63fc0c28dd09e8e3e09e385b6f1e14687b0e5ace5d0fcf137dc3bd376",
+  "native_dependencies": [
+    "liblog.so",
+    "libaaudio.so",
+    "libandroid.so",
+    "libm.so",
+    "libdl.so",
+    "libc.so"
+  ],
+  "mode": "Native BSDR terminal + touch keys, in-process DSD P25 decoder, Android USB FD and AAudio",
+  "signing": "Development certificate; not a production release key",
+  "version_code": 56,
+  "version_name": "0.3.0-android-beta56",
+  "debuggable": false,
+  "signer_certificate_sha256": "59f71647201401b94fef7e7536aa80710349caf28e2792f0b34cec40b2a60339",
+  "validation": "HD1901 Android core self-test 0. Native and DEX contain no TETRA strings. P25 Phase 1 replay matched 216 voice frames and three WAV files byte for byte against beta55. Phase 2 control replay and AM and NFM replay smoke tests, FM 1 kHz host test, IQ and capture rate checks, portrait and landscape controls, Demo recording and timeline passed. Live RF and Phase 2 voice unverified."
+}
