@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include "../../beta/native/audio_test.hpp"
+#include "../shared-beta/native/audio_test.hpp"
 #include <aaudio/AAudio.h>
 #include <cmath>
 #include <algorithm>

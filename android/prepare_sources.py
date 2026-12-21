@@ -2,9 +2,9 @@
 """Stage equivalent C++17 spelling for the ARM64 Android kit's libc++ 11.
 The canonical Linux sources remain unchanged. No DSP or UI semantics are changed.
 """
-import pathlib,shutil,re
+import pathlib,shutil,re,os
 root=pathlib.Path(__file__).resolve().parent
-output=root.parents[1]/'ported-beta'
+output=pathlib.Path(os.getenv('BSDR_WORKSPACE',root.parents[1]))/'ported-beta'
 source=root/'shared-beta' if (root/'shared-beta').is_dir() else root.parent/'beta'
 shutil.copytree(source,output,dirs_exist_ok=True,ignore=shutil.ignore_patterns('bsdr','__pycache__'))
 compat='''#pragma once

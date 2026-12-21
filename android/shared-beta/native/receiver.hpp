@@ -14,6 +14,7 @@ struct NativeConfig {
     std::string device="0",frequency="",gain="28",squelch="-45";
     std::string input,groups,recordings,p25System;
     bool trunk=true,muted=false,replay=false,loop=false,calibration=false,controlOnly=false;
+    int singleMode=0; // 1 NFM, 2 AM, 3 broadcast FM
     int selectedSlot=-1;
     std::string frameLog;
     int volume=65;
@@ -21,7 +22,13 @@ struct NativeConfig {
     int p25Phase=0; // 0: Phase 1 control + Phase 1/2 traffic; 1/2: direct carrier
     void (*signalHandler)(int)=nullptr;
 };
+#ifdef BSDR_ANDROID
+#include "fm_radio.hpp"
+#endif
 class NativeReceiver : public RtlInput {
+#ifdef BSDR_ANDROID
+    FmRadio fm;
+#endif
     NativeConfig config;
     std::thread worker;
     std::atomic<bool> stopping{false},running{false},ready{false};

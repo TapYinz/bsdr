@@ -31,19 +31,94 @@ final class TerminalView extends View implements InputManager.InputDeviceListene
  private char[][] chars;private int[][] foreground,background;private boolean[][] bold,underline;
  private boolean strong=false,line=false,cursor=false,profileInPanel1=false,requestedRedraw=false;
  private int canvasGeneration=0;
- private int aliasFontTop=0,aliasFontBottom=0;
+ private int aliasFontTop,aliasFontBottom,aliasLeft,aliasCount;
+ private float aliasRowHeight(){
+  return aliasCount==0?ch:(aliasFontBottom-aliasFontTop-1)*ch/aliasCount;
+ }
+ // Match the two tables without clipping a crowded call list or shrinking mute targets.
+ private float callRowHeight(){
+  float preferred=aliasCount>0?aliasRowHeight():2f*ch;
+  if(!callTable() || callCount==0)return preferred;
+  return Math.min(Math.min(2f*ch,preferred),(callBottom-callHeader-1)*ch/callCount);
+ }
+ private float dashboardTextSize(float base){
+  float height=aliasCount>0?Math.min(aliasRowHeight(),callRowHeight()):callRowHeight();
+  return base*Math.min(1.28f,height/ch);
+ }
+ private synchronized int aliasTouchRow(int column,float py,int row){
+  float offset=py-(aliasFontTop+1)*ch;
+  if(aliasCount==0 || column<aliasLeft-1 || column>=cols-1 || offset<0 || py>=aliasFontBottom*ch)return row;
+  return aliasFontTop+1+Math.min(aliasCount-1,(int)(offset/aliasRowHeight()));
+ }
+ private final Path scrollArrow=new Path();
+ private void drawArrow(Canvas canvas,float x,float y,boolean up){
+  float radius=cw*.49f,dy=up?-radius:radius;
+  scrollArrow.rewind();
+  scrollArrow.moveTo(x,y+dy);
+  scrollArrow.lineTo(x-radius,y-dy*.7f);
+  scrollArrow.lineTo(x+radius,y-dy*.7f);
+  scrollArrow.close();
+  paint.setColor(ORANGE);
+  canvas.drawPath(scrollArrow,paint);
+ }
+ private void drawAliases(Canvas canvas){
+  float height=aliasRowHeight(),old=paint.getTextSize();
+  paint.setTextSize(tableFont(old,height,ALIASES));
+  float center=(height-paint.ascent()-paint.descent())/2;
+  int[] edges={aliasLeft-1,aliasLeft,cols-23,cols-11,cols-1};
+  for(int i=0;i<aliasCount;i++){
+   int source=aliasFontTop+1+i;
+   float top=(aliasFontTop+1)*ch+i*height;
+   paint.setColor(background[source][aliasLeft]);
+   canvas.drawRect(originX+(aliasLeft-1)*cw,top,originX+(cols-1)*cw,top+height,paint);
+   char marker=chars[source][cols-2];
+   boolean arrow=marker=='▲'||marker=='▼';
+   edges[4]=cols-(arrow?2:1);
+   if(arrow)drawArrow(canvas,originX+(cols-1.5f)*cw,top+height/2,marker=='▲');
+   for(int k=0;k<edges.length-1;k++){
+    int start=edges[k],end=edges[k+1];
+    while(end>start && chars[source][end-1]==' ')end--;
+    if(start==end)continue;
+    paint.setFakeBoldText(bold[source][start]);
+    paint.setColor(foreground[source][start]);
+    paint.setTextScaleX(1f);
+    float width=(edges[k+1]-start-(k==0?0:k==3?.45f:1f))*cw;
+    float measured=paint.measureText(chars[source],start,end-start);
+    if(measured>width)paint.setTextScaleX(width/measured);
+    canvas.drawText(chars[source],start,end-start,originX+start*cw,top+center,paint);
+   }
+  }
+  paint.setTextScaleX(1f);paint.setFakeBoldText(false);paint.setTextSize(old);
+ }
  private int escape=0;private final StringBuilder sequence=new StringBuilder();
  private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
  private final Paint spectrumPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
  private final Path spectrumLine=new Path(),spectrumFill=new Path();
  private static final class SpectrumFrame {final int cols,rows,top,bottom;final float[] levels;SpectrumFrame(int c,int r,int t,int b,float[] v){cols=c;rows=r;top=t;bottom=b;levels=v;}}
  private volatile SpectrumFrame spectrumFrame;
- private int callHeader,callBottom,callEdge,callCount,callCols,callRows;
+ private int filterStart,callHeader,callBottom,callEdge,callCount,callCols,callRows;
  private boolean callTable(){return callCols==cols&&callRows==rows&&callHeader>0&&callBottom>callHeader&&callEdge>31;}
- private void drawCalls(Canvas canvas){if(!callTable())return;float old=paint.getTextSize(),height=Math.min(2.2f*ch,(callBottom-callHeader)*ch/(callCount+1f));int[] starts={2,13,24,31},ends={12,24,31,callEdge};String[] labels={"STATUS","FREQ MHz","TGID","NAME"};
-  for(int row=0;row<=callCount;row++){int source=callHeader+row;float top=callHeader*ch+row*height;paint.setColor(row==0?BG:background[source][1]);canvas.drawRect(originX+cw,top,originX+callEdge*cw,top+height,paint);
-   for(int col=0;col<4;col++){paint.setTextScaleX(1f);String text=row==0?labels[col]:new String(chars[source],starts[col],ends[col]-starts[col]).trim();float left=originX+starts[col]*cw,width=(ends[col]-starts[col])*cw-cw*.35f;paint.setTextSize(Math.min(old*(row==0?1.0f:1.08f),height*.75f));paint.setFakeBoldText(row==0||col==0);paint.setColor(row==0?0xff748596:foreground[source][starts[col]]);if(row>0&&col==0){paint.setColor(background[source][2]);canvas.drawRect(left,top,left+width,top+height,paint);paint.setColor(foreground[source][2]);}if(paint.measureText(text)>width)paint.setTextScaleX(width/paint.measureText(text)*.99f);Paint.FontMetrics fm=paint.getFontMetrics();canvas.drawText(text,left,top+(height-fm.ascent-fm.descent)/2,paint);}
-  }paint.setTextScaleX(1f);if(callCount==0){paint.setTextSize(old);paint.setColor(0xff748596);canvas.drawText(new String(chars[Math.min(rows-1,callHeader+2)]).trim(),originX+3*cw,(callHeader+2)*ch+baseline,paint);}paint.setTextSize(old);paint.setFakeBoldText(false);
+ private void drawCalls(Canvas canvas){if(!callTable())return;float old=paint.getTextSize(),rowHeight=callRowHeight(),textSize=tableFont(old,rowHeight,PLAYING);int[] starts={2,13,24,31},ends={12,24,31,callEdge};
+  // Keep the terminal source offsets fixed, but give wide numeric values a gutter.
+  int[] display=callEdge>=cols-1?new int[]{2,13,26,34,callEdge}:new int[]{2,13,24,31,callEdge};
+  String[] labels=CallTable.LABELS;
+  for(int row=0;row<=callCount;row++){int source=callHeader+row;float height=row==0?ch:rowHeight;float top=row==0?callHeader*ch:(callHeader+1)*ch+(row-1)*rowHeight;paint.setColor(row==0?BG:background[source][1]);canvas.drawRect(originX+cw,top,originX+callEdge*cw,top+height,paint);
+   for(int col=0;col<4;col++){paint.setTextScaleX(1f);String text=row==0?labels[col]:new String(chars[source],starts[col],ends[col]-starts[col]).trim();float left=originX+display[col]*cw;
+    CallTable.cell(canvas,paint,col,text,row==0,left,display[col+1]-display[col],cw,
+        top,height,row==0?old:textSize,foreground[source][starts[col]],background[source][2]);
+   }
+  }
+  paint.setTextScaleX(1f);
+  if(callCount==0){
+   String message=new String(chars[Math.min(rows-1,callHeader+2)]).trim();
+   paint.setTextSize(old*zoom[PLAYING]);
+   float width=(callEdge-4)*cw;
+   if(paint.measureText(message)>width)paint.setTextScaleX(width/paint.measureText(message));
+   paint.setColor(0xff748596);
+   canvas.drawText(message,originX+3*cw,(callHeader+2)*ch+baseline,paint);
+   paint.setTextScaleX(1f);
+  }
+  paint.setTextSize(old);paint.setFakeBoldText(false);
  }
  private volatile long spectrumFrames=0,drawFrames=0;
  private void drawSpectrum(Canvas canvas){SpectrumFrame frame=spectrumFrame;if(frame==null||frame.cols!=cols||frame.rows!=rows||frame.levels.length<2||frame.bottom<=frame.top)return;
@@ -58,27 +133,93 @@ final class TerminalView extends View implements InputManager.InputDeviceListene
  private float cw=10,ch=21,baseline=16,originX=0,originY=0,downX,downY;
  private int downSetting=-1,lastNotch=0,startVolume=0,lastVolume=-1;
  private volatile int dragMode=0,profileField=-2,spectrumPanelRows=0,lowerPanelRow=0;
- private boolean tracking=false,graphStart=false,recordGesture=false,recordEligible=false,recordWasOn=false,recordStarted=false,recordKeyGesture=false;
+ private boolean tracking=false,graphStart=false,recordGesture=false,recordEligible=false,recordWasOn=false,recordStarted=false;
  private long recordDownAt;
  private final long recordHoldMillis=Math.max(500,android.view.ViewConfiguration.getLongPressTimeout());
  private volatile boolean hardwareKeyboard=false;
  private final InputManager inputs;
+ SingleTuner tuner;
  private Runnable inputAction;
- private volatile boolean nativeRecording=false;
- private final RectF menuRecBox=new RectF();
- private int menuScroll=0;private float menuDownY;private int menuDownScroll;
+ private volatile boolean nativeRecording=false,playbackBusy;
+ boolean canPlay(){return !nativeRecording && !playbackBusy;}
+ private final RectF recBox=new RectF(),inputBox=new RectF();
+ private void drawReceiverButton(Canvas canvas,RectF box,String label,float size,int dotColor){
+  paint.setStyle(Paint.Style.FILL);
+  paint.setColor(BG);
+  canvas.drawRect(box,paint);
+  paint.setStyle(Paint.Style.STROKE);
+  paint.setStrokeWidth(Math.max(2f,cw*.12f));
+  paint.setColor(ORANGE);
+  canvas.drawRoundRect(box.left+2,box.top+2,box.right-2,box.bottom-2,4,4,paint);
+  paint.setStyle(Paint.Style.FILL);
+  paint.setFakeBoldText(true);
+  paint.setTextSize(size*1.42f);
+  paint.setColor(ACCENT);
+  float center=box.centerX()-(dotColor==0?0:cw);
+  canvas.drawText(label,center-paint.measureText(label)/2,box.centerY()-(paint.ascent()+paint.descent())/2,paint);
+  if(dotColor!=0){
+   paint.setColor(dotColor);
+   canvas.drawCircle(center+3.7f*cw,box.centerY(),cw*.51f,paint);
+  }
+  paint.setFakeBoldText(false);
+  paint.setTextSize(size);
+ }
+ private int menuScroll=0;private float menuDownY;private int menuDownSelection;private boolean menuDragged;
  private String menuTitle="";private String[] menuItems;private int menuSelected=0;private java.util.function.IntConsumer menuAction;
  private final ArrayList<RectF> menuBoxes=new ArrayList<>();
- void showPanelMenu(String title,String[] items,java.util.function.IntConsumer action){cancelRecordingHold();recordGesture=false;recordKeyGesture=false;menuTitle=title;menuItems=items.clone();menuSelected=0;menuScroll=0;menuAction=action;send("\033[93;1~");invalidate();}
- boolean dismissPanelMenu(){if(menuItems==null)return false;cancelRecordingHold();recordGesture=false;recordKeyGesture=false;menuItems=null;menuBoxes.clear();menuRecBox.setEmpty();menuAction=null;send("\033[93;0~");invalidate();return true;}
- private boolean inputRecMenu(){return menuItems!=null&&menuTitle.equals("Input sources")&&menuItems.length>0&&menuItems[0].equals("Rec");}
- private void chooseMenu(int index){if(inputRecMenu()&&index==0){if(recordingEnabled())clickRecorder();return;}java.util.function.IntConsumer action=menuAction;dismissPanelMenu();if(action!=null)action.accept(index);}
- private void drawPanelMenu(Canvas canvas){float left=originX+cw,right=originX+(cols-1)*cw,top=ch,bottom=(panelSplit()-1)*ch;paint.setColor(BG);canvas.drawRect(left,top,right,bottom+ch,paint);paint.setColor(foreground[panelSplit()-1][0]);paint.setStrokeWidth(1.5f);canvas.drawLine(left,bottom+ch*.5f,right,bottom+ch*.5f,paint);menuBoxes.clear();menuRecBox.setEmpty();float old=paint.getTextSize();boolean compact=panelSplit()<8;float listTop=compact?top:top+ch*1.5f,itemHeight=compact?ch:ch*1.1f;int visible=Math.max(1,(int)((bottom-listTop)/itemHeight));menuScroll=Math.max(0,Math.min(menuScroll,Math.max(0,menuItems.length-visible)));if(menuSelected<menuScroll)menuScroll=menuSelected;if(menuSelected>=menuScroll+visible)menuScroll=menuSelected-visible+1;
-  if(!compact){paint.setColor(ORANGE);paint.setTextSize(ch*.64f);canvas.drawText(menuTitle,left+cw,top+ch,paint);}paint.setTextSize(ch*.62f);
-  for(int i=menuScroll;i<Math.min(menuItems.length,menuScroll+visible);i++){RectF box=new RectF(left+cw,listTop+(i-menuScroll)*itemHeight,right-cw,listTop+(i-menuScroll+1)*itemHeight-3);menuBoxes.add(box);paint.setColor(i==menuSelected?0xff203d49:0xff12212b);canvas.drawRoundRect(box,5,5,paint);paint.setStyle(Paint.Style.STROKE);paint.setColor(i==menuSelected?ORANGE:0xff384858);canvas.drawRoundRect(box,5,5,paint);paint.setStyle(Paint.Style.FILL);paint.setColor(ACCENT);String title=menuItems[i];if(i==0&&inputRecMenu()){menuRecBox.set(box);title=nativeRecording?"Rec / recording / tap to stop":"Rec / hold to start";}float size=paint.getTextSize();if(paint.measureText(title)>box.width()-2*cw)paint.setTextSize(size*(box.width()-2*cw)/paint.measureText(title));canvas.drawText(title,box.left+cw,box.centerY()+paint.getTextSize()*.3f,paint);paint.setTextSize(size);if(i==0&&inputRecMenu()){paint.setColor(nativeRecording?0xffe65d65:0xff748596);canvas.drawCircle(box.right-cw,box.centerY(),Math.max(3,cw*.3f),paint);if(recordGesture&&recordEligible&&!recordWasOn&&!recordStarted){float progress=Math.min(1f,(android.os.SystemClock.uptimeMillis()-recordDownAt)/(float)recordHoldMillis);paint.setColor(ORANGE);paint.setStrokeWidth(3);canvas.drawLine(box.left,box.bottom-3,box.left+box.width()*progress,box.bottom-3,paint);postInvalidateDelayed(16);}}}
-  paint.setTextSize(old);
- }
+ void showPanelMenu(String title,String[] items,java.util.function.IntConsumer action){cancelRecordingHold();recordGesture=false;menuTitle=title;menuItems=items.clone();menuSelected=0;menuScroll=0;menuAction=action;send("\033[93;1~");invalidate();}
+ boolean dismissPanelMenu(){if(menuItems==null)return false;cancelRecordingHold();recordGesture=false;menuItems=null;menuBoxes.clear();menuAction=null;send("\033[93;0~");invalidate();return true;}
+ private void chooseMenu(int index){java.util.function.IntConsumer action=menuAction;dismissPanelMenu();if(action!=null)action.accept(index);}
+ private float menuDownX,tilePitch;
+ private void drawPanelMenu(Canvas canvas){
+  float left=originX+cw,right=originX+(cols-1)*cw,top=ch,bottom=(panelSplit()-1)*ch;
+  paint.setColor(BG);canvas.drawRect(left,top,right,bottom+ch,paint);
+  paint.setColor(foreground[panelSplit()-1][0]);paint.setStrokeWidth(1.5f);
+  canvas.drawLine(left,bottom+ch*.5f,right,bottom+ch*.5f,paint);
+  menuBoxes.clear();
+  float gap=cw*.65f,available=right-left-2*cw;
+  int visible=Math.min(menuItems.length,Math.max(1,(int)(available/(3.55f*ch+gap))));
+  float side=Math.min(bottom-top-.3f*ch,(available+gap)/visible-gap);
+  if(visible>1)gap=Math.max(gap,Math.min(side*.55f,(available-visible*side)/(visible-1)));
+  tilePitch=side+gap;
+  float x=(left+right-(tilePitch*visible-gap))/2,y=(top+bottom-side)/2;
+  menuScroll=Math.max(0,Math.min(menuScroll,menuItems.length-visible));
+  menuScroll=Math.min(menuSelected,Math.max(menuScroll,menuSelected-visible+1));
+  Paint text=new Paint(paint);text.setTextAlign(Paint.Align.CENTER);
+  for(int j=0;j<visible;j++){
+   int i=menuScroll+j;
+   RectF box=new RectF(x,y,x+side,y+side);menuBoxes.add(box);x+=tilePitch;
+   String raw=menuItems[i];
+   boolean active=raw.endsWith(" / active"),focus=i==menuSelected;
+   String title=raw.split(" / ")[0],sub="";
+   if(raw.equals("Playback"))sub="Sessions";
+   else if(raw.startsWith("RTL-SDR")||raw.startsWith("Unsupported")){
+    title=raw.startsWith("RTL")?"RTL-SDR":"No RTL";
+    sub="USB "+(i-1);
+   }
+   else if(raw.startsWith("Single")||raw.startsWith("Trunk"))sub="Mode";
 
+   if(active)sub="Active";
+   paint.setColor(focus?0xff203d49:0xff12212b);canvas.drawRect(box,paint);
+   paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(Math.max(1.5f,cw*.09f));
+   paint.setColor(focus?ORANGE:active?ACCENT:0xff384858);canvas.drawRect(box,paint);paint.setStyle(Paint.Style.FILL);
+   text.setColor(ACCENT);text.setTextSize(Math.min(.78f*ch,.21f*side));
+   canvas.drawText(title,box.centerX(),y+side*.48f,text);
+   text.setColor(active?ORANGE:0xff9bafbf);text.setTextSize(Math.min(ch*.59f,.17f*side));
+   canvas.drawText(sub,box.centerX(),y+side*.76f,text);
+  }
+  text.setTextSize(ch*.85f);text.setColor(ORANGE);
+  if(menuScroll>0)canvas.drawText("‹",left+cw/2,y+side*.6f,text);
+  if(menuScroll+visible<menuItems.length)canvas.drawText("›",right-cw/2,y+side*.6f,text);
+  if(bottom-top-side>2.2f*ch){
+   text.setTextSize(ch*.65f);
+   canvas.drawText(menuTitle,(left+right)/2,y-.45f*ch,text);
+   text.setColor(FG);
+   String detail=menuItems[menuSelected];
+   if(text.measureText(detail)>available)detail=detail.substring(0,text.breakText(detail,true,available-2*cw,null))+"…";
+   canvas.drawText(detail,(left+right)/2,y+side+ch,text);
+  }
+ }
  private boolean symbols=false,shift=false,oskGesture=false;
  private Key pressedKey;
  private final ArrayList<Key> keyboardKeys=new ArrayList<>();
@@ -95,18 +236,26 @@ final class TerminalView extends View implements InputManager.InputDeviceListene
   if(!haptics.isEmpty()){pulsePosted=true;postDelayed(this,25);}
  }};
  private final Runnable recordHold=()->{if(!recordGesture||!recordEligible||recordWasOn||!hasWindowFocus()||!isShown())return;recordStarted=true;if(!recordingEnabled())clickRecorder();invalidate();};
- TerminalView(Context context){super(context);inputs=(InputManager)context.getSystemService(Context.INPUT_SERVICE);setFocusable(true);setFocusableInTouchMode(true);setHapticFeedbackEnabled(true);paint.setTypeface(Typeface.MONOSPACE);reset();setContentDescription("BSDR terminal. Swipe graph for volume, settings vertically, lists to scroll. Hold Rec to start; tap to stop.");}
+ TerminalView(Context context){super(context);for(int i=0;i<groups.length;i++)zoom[i]=fontPrefs().getFloat(groups[i],1);inputs=(InputManager)context.getSystemService(Context.INPUT_SERVICE);setFocusable(true);setFocusableInTouchMode(true);setHapticFeedbackEnabled(true);paint.setTypeface(Typeface.MONOSPACE);reset();setContentDescription("BSDR terminal. Swipe up or down on the graph for volume, settings vertically, lists to scroll. Hold Rec to start; tap to stop.");}
  void setInputAction(Runnable action){inputAction=action;}
- synchronized void reset(){cancelRecordingHold();recordGesture=false;recordKeyGesture=false;nativeRecording=false;menuRecBox.setEmpty();requestedRedraw=false;canvasGeneration++;x=y=0;fg=FG;bg=BG;strong=line=cursor=false;escape=0;sequence.setLength(0);profileField=-2;profileInPanel1=false;aliasFontTop=aliasFontBottom=0;spectrumPanelRows=0;lowerPanelRow=0;spectrumFrame=null;symbols=shift=false;chars=new char[rows][cols];foreground=new int[rows][cols];background=new int[rows][cols];bold=new boolean[rows][cols];underline=new boolean[rows][cols];clear();postInvalidate();}
+ synchronized void reset(){cancelRecordingHold();recordGesture=false;nativeRecording=false;requestedRedraw=false;canvasGeneration++;x=y=0;fg=FG;bg=BG;strong=line=cursor=false;escape=0;sequence.setLength(0);profileField=-2;profileInPanel1=false;aliasCount=aliasFontTop=aliasFontBottom=0;spectrumPanelRows=0;lowerPanelRow=0;spectrumFrame=null;symbols=shift=false;chars=new char[rows][cols];foreground=new int[rows][cols];background=new int[rows][cols];bold=new boolean[rows][cols];underline=new boolean[rows][cols];clear();postInvalidate();}
  private void clear(){for(int r=0;r<rows;r++){Arrays.fill(chars[r],' ');Arrays.fill(foreground[r],FG);Arrays.fill(background[r],BG);Arrays.fill(bold[r],false);Arrays.fill(underline[r],false);}}
  synchronized String snapshot(){StringBuilder out=new StringBuilder();for(char[] row:chars)out.append(row).append("\n");return out.toString();}
  void send(String value){Native.write(value.getBytes(StandardCharsets.UTF_8));}
  private void queueHaptic(String kind,int count){if(!hasWindowFocus())return;if(kind.equals("start")||kind.equals("stop")){haptics.clear();removeCallbacks(pulse);pulsePosted=false;}for(int i=0;i<count&&haptics.size()<4;i++)haptics.add(kind);if(!pulsePosted&&!haptics.isEmpty()){pulsePosted=true;post(pulse);}}
  private void osc(String value){String[] parts=value.split(";",-1);if(parts.length<3||!parts[0].equals("777"))return;
   try{if(parts[1].equals("layout")&&(parts.length==5||parts.length==6)){int c=Integer.parseInt(parts[2]),r=Integer.parseInt(parts[3]),split=Integer.parseInt(parts[4]);if(c==cols&&r==rows&&split>0&&split<rows-1){int lower=parts.length==6?Integer.parseInt(parts[5]):split;if(lower<split||lower>=rows-1)return;spectrumPanelRows=split;lowerPanelRow=lower;if(!requestedRedraw){requestedRedraw=true;int generation=canvasGeneration;postDelayed(()->{if(generation==canvasGeneration)send("\033[94~");},100);}postInvalidate();}}
+   else if(parts[1].equals("busy"))playbackBusy=parts[2].equals("1");
+   else if(parts[1].equals("textlock"))textSizeLocked=parts[2].equals("1");
    else if(parts[1].equals("recording")&&parts.length==3){nativeRecording=parts[2].equals("1");postInvalidate();}
-   else if(parts[1].equals("aliases")&&parts.length==4){aliasFontTop=Integer.parseInt(parts[2]);aliasFontBottom=Integer.parseInt(parts[3]);if(aliasFontTop<0||aliasFontBottom>=rows||aliasFontBottom<aliasFontTop)aliasFontTop=aliasFontBottom=0;}
-   else if(parts[1].equals("calls")&&parts.length==8){callCols=Integer.parseInt(parts[2]);callRows=Integer.parseInt(parts[3]);callHeader=Integer.parseInt(parts[4]);callBottom=Integer.parseInt(parts[5]);callEdge=Integer.parseInt(parts[6]);callCount=Integer.parseInt(parts[7]);if(callHeader<0||callBottom>=rows||callEdge>=cols||callCount<0||callHeader+callCount>=rows)callHeader=0;}
+   else if(parts[1].equals("aliases")&&parts.length==8){
+    aliasFontTop=Integer.parseInt(parts[2]);aliasFontBottom=Integer.parseInt(parts[3]);
+    aliasLeft=Integer.parseInt(parts[4]);aliasCount=Integer.parseInt(parts[5]);
+    if(Integer.parseInt(parts[6])!=cols || Integer.parseInt(parts[7])!=rows ||
+       aliasFontTop<=0 || aliasFontBottom>=rows || aliasLeft<2 || aliasLeft>=cols-23 ||
+       aliasCount<0 || aliasCount>aliasFontBottom-aliasFontTop-1)aliasCount=aliasFontTop=aliasFontBottom=0;
+   }
+   else if(parts[1].equals("calls")&&parts.length==9){callCols=Integer.parseInt(parts[2]);callRows=Integer.parseInt(parts[3]);callHeader=Integer.parseInt(parts[4]);callBottom=Integer.parseInt(parts[5]);callEdge=Integer.parseInt(parts[6]);callCount=Integer.parseInt(parts[7]);filterStart=Integer.parseInt(parts[8]);if(callHeader<0||callBottom>=rows||callEdge>=cols||callCount<0||callHeader+callCount>=rows)callHeader=0;}
    else if(parts[1].equals("spectrum")&&parts.length==7){int c=Integer.parseInt(parts[2]),r=Integer.parseInt(parts[3]),top=Integer.parseInt(parts[4]),bottom=Integer.parseInt(parts[5]);String data=parts[6];if(data.isEmpty()){spectrumFrame=null;postInvalidate();return;}if(data.length()!=1536||c<1||r<1||top<1||bottom<=top||bottom>=r)return;float[] levels=new float[512];for(int i=0;i<levels.length;i++){int n=Integer.parseInt(data.substring(i*3,i*3+3),16);levels[i]=n/4095f;}spectrumFrame=new SpectrumFrame(c,r,top,bottom,levels);spectrumFrames++;postInvalidate();}
    else if(parts[1].equals("profile")){int field=Integer.parseInt(parts[2]);boolean upper=parts.length>3&&parts[3].equals("1");profileInPanel1=upper;if(field < -3 || field>10)return;post(()->{if(profileField!=field){cancelRecordingHold();profileField=field;symbols=field==3;keyboardKeys.clear();invalidate();}});}
    else if(parts[1].equals("haptic")&&parts.length==4){String kind=parts[2];int count=Math.min(4,Math.max(0,Integer.parseInt(parts[3])));if(kind.equals("tick")||kind.equals("start")||kind.equals("stop"))post(()->queueHaptic(kind,count));}
@@ -139,36 +288,244 @@ final class TerminalView extends View implements InputManager.InputDeviceListene
   if(count!=rows||chars[0].length!=cols){int field=profileField;boolean layer=symbols,upper=profileInPanel1;rows=count;reset();profileField=field;symbols=layer;profileInPanel1=upper;}originX=Math.max(0,(w-cols*cw)/2f);originY=0;Native.resize(cols,rows);
  }
  void resizeNative(){Native.resize(cols,rows);}
- @Override protected synchronized void onDraw(Canvas canvas){drawFrames++;canvas.drawColor(BG);boolean profile=profileKeyboard();int split=lowerPanelStart();if(!profile&&!showKeyboard()&&menuItems==null)drawSpectrum(canvas);for(int r=0;r<rows;r++)for(int c=0;c<cols;c++){
+ private void outline(Canvas canvas,int headerRow,int start,int length){paint.setColor(ORANGE);paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(Math.max(1.5f,cw*.09f));canvas.drawRoundRect(originX+start*cw+1,headerRow*ch+1,originX+(start+length)*cw-1,(headerRow+1)*ch-1,3,3,paint);paint.setStyle(Paint.Style.FILL);}
+ private static final int PROFILES=0,ALIASES=1,PLAYING=2;
+ private final String[] groups={"Profiles","Aliases","Now Playing"};
+ private final float[] zoom={1,1,1};
+ private int pinchGroup=-1;
+ private float pinchSpan,pinchStart;
+ private boolean pinchEnded,textSizeLocked;
+ private android.content.SharedPreferences fontPrefs(){
+  return getContext().getSharedPreferences("terminal-fonts",Context.MODE_PRIVATE);
+ }
+ private int groupAt(float px,float py){
+  int col=(int)((px-originX)/cw),row=(int)(py/ch);
+  if(row<lowerPanelStart()||row>=rows-1||col<0||col>=cols)return -1;
+  if(profilePanel())return PROFILES;
+  if(aliasFontTop>0 && col>=aliasLeft-1 && row>=aliasFontTop-1 && row<aliasFontBottom)return ALIASES;
+  if(callTable() && col<callEdge && row>=callHeader-1 && row<callBottom)return PLAYING;
+  return -1;
+ }
+ private boolean profilePanel(){
+  int split=lowerPanelStart();
+  return split>=0 && split<rows && new String(chars[split]).contains("2 Profiles");
+ }
+ // Lock the midpoint to one table. Consume the remaining finger's release as well.
+ private synchronized boolean pinch(MotionEvent e){
+  int action=e.getActionMasked();
+  if(action==MotionEvent.ACTION_DOWN)pinchGroup=-1;
+  if(pinchGroup<0){
+   if(action!=MotionEvent.ACTION_POINTER_DOWN || e.getPointerCount()!=2 || menuItems!=null ||
+      profileField>=0 || (tuner!=null && tuner.mode!=0))return false;
+   pinchGroup=groupAt((e.getX(0)+e.getX(1))/2,(e.getY(0)+e.getY(1))/2);
+   if(pinchGroup<0)return false;
+   tracking=recordGesture=false;
+   cancelRecordingHold();
+   dragMode=0;
+   pinchEnded=false;
+   pinchStart=zoom[pinchGroup];
+   pinchSpan=Math.max(1,span(e));
+  }else if(action==MotionEvent.ACTION_POINTER_UP || action==MotionEvent.ACTION_POINTER_DOWN){
+   pinchEnded=true;
+  }else if(action==MotionEvent.ACTION_MOVE && !textSizeLocked && !pinchEnded && e.getPointerCount()==2){
+   float value=Math.max(.7f,Math.min(2f,pinchStart*span(e)/pinchSpan));
+   zoom[pinchGroup]=Math.abs(value-1)<.055f?1:value;
+  }else if(action==MotionEvent.ACTION_UP || action==MotionEvent.ACTION_CANCEL){
+   if(action==MotionEvent.ACTION_CANCEL)zoom[pinchGroup]=pinchStart;
+   else if(!textSizeLocked)fontPrefs().edit().putFloat(groups[pinchGroup],zoom[pinchGroup]).apply();
+   pinchGroup=-1;
+  }
+  invalidate();
+  return true;
+ }
+ private float span(MotionEvent e){
+  return (float)Math.hypot(e.getX(1)-e.getX(0),e.getY(1)-e.getY(0));
+ }
+ float playingZoom(){return zoom[PLAYING];}
+ private float tableFont(float base,float height,int group){
+  float normal=dashboardTextSize(base);
+  return Math.min(normal*zoom[group],Math.max(normal,height*.97f));
+ }
+ private int siteTop,siteEnd;
+ private float siteHeight;
+ private void measureSites(int split){
+  siteTop=siteEnd=0;
+  if(zoom[PROFILES]==1 || !profilePanel() || split+4>=rows)return;
+  siteTop=split+1;
+  siteEnd=rows-3;
+  while(siteEnd>siteTop && new String(chars[siteEnd-1],1,cols-2).trim().isEmpty())siteEnd--;
+  siteHeight=Math.min(ch*Math.max(1,zoom[PROFILES]),ch*(rows-3-siteTop)/Math.max(1,siteEnd-siteTop));
+ }
+ private int siteTouchRow(int row,float py){
+  if(siteEnd<=siteTop || row<siteTop || row>=rows-3)return row;
+  return siteTop+(int)((py-siteTop*ch)/siteHeight);
+ }
+ private void drawSites(Canvas canvas,float base){
+  if(siteEnd<=siteTop)return;
+  float size=Math.min(base*zoom[PROFILES],siteHeight*.97f);
+  boolean columns=cols>56 && new String(chars[siteTop+2]).contains("SITES BY NAME");
+  for(int r=siteTop;r<siteEnd;r++){
+   float top=siteTop*ch+(r-siteTop)*siteHeight;
+   int edge=columns && r>=siteTop+2?cols/2:cols-1;
+   drawProfileCell(canvas,r,1,edge,top,size);
+   if(edge<cols-1)drawProfileCell(canvas,r,edge,cols-1,top,size);
+  }
+  paint.setTextSize(base);
+ }
+ private void drawProfileCell(Canvas canvas,int r,int start,int end,float top,float size){
+  float left=originX+start*cw,right=originX+end*cw,mid=top+siteHeight/2;
+  paint.setColor(background[r][start]);
+  canvas.drawRect(left,top,right,top+siteHeight,paint);
+  char arrow=chars[r][end-1];
+  if(arrow=='▲'||arrow=='▼'){
+   drawArrow(canvas,right-cw/2,mid,arrow=='▲');
+   end--;right-=cw;
+  }
+  while(start<end && chars[r][start]==' '){left+=cw;start++;}
+  while(end>start && chars[r][end-1]==' ')end--;
+  if(start==end)return;
+  paint.setTextSize(size);
+  paint.setFakeBoldText(bold[r][start]);
+  paint.setTextScaleX(Math.min(1,(right-left)/paint.measureText(chars[r],start,end-start)));
+  float y=mid-(paint.ascent()+paint.descent())/2;
+  while(start<end){
+   int stop=start+1;
+   while(stop<end && foreground[r][stop]==foreground[r][start])stop++;
+   paint.setColor(foreground[r][start]);
+   canvas.drawText(chars[r],start,stop-start,left,y,paint);
+   left+=paint.measureText(chars[r],start,stop-start);
+   start=stop;
+  }
+  paint.setTextScaleX(1);
+  paint.setFakeBoldText(false);
+ }
+ @Override protected synchronized void onDraw(Canvas canvas){drawFrames++;canvas.drawColor(BG);boolean profile=profileKeyboard();int split=lowerPanelStart();if(!profile&&(!showKeyboard()||inlineEditor())&&menuItems==null)drawSpectrum(canvas);
+ measureSites(split);
+ int receiverRow=panelSplit()-1;
+ if(receiverRow<0 || receiverRow>=rows || !new String(chars[receiverRow]).contains("Freq"))receiverRow=-1;
+ float baseSize=paint.getTextSize();
+ for(int r=0;r<rows;r++)for(int c=0;c<cols;c++){
+  if(siteEnd>siteTop && r>=siteTop && r<rows-3 && c>0 && c<cols-1)continue;
   if(profile&&r>0&&(profileInPanel1?r>=split:r<split||r==rows-1))continue;
   if(!profile&&callTable()&&r>=callHeader&&r<callBottom&&c>=1&&c<callEdge)continue;
+  if(!profile&&aliasCount>0&&r>aliasFontTop&&r<aliasFontBottom&&c>=aliasLeft-1&&c<cols-1)continue;
   int displayRow=profile&&!profileInPanel1&&r>=split?r-split+1:r;
-  float xx=originX+c*cw,yy=originY+displayRow*ch;if(background[r][c]!=BG){paint.setColor(background[r][c]);canvas.drawRect(xx,yy,xx+cw+.2f,yy+ch+.2f,paint);}
-  float cellSize=paint.getTextSize();boolean biggerAlias=r>=aliasFontTop&&r<aliasFontBottom&&aliasFontBottom>0;if(biggerAlias){paint.setTextSize(cellSize*1.06f);paint.setTextScaleX(1/1.06f);}
-  if(chars[r][c]!=' '){paint.setColor(foreground[r][c]);paint.setFakeBoldText(bold[r][c]);int block="▁▂▃▄▅▆▇█".indexOf(chars[r][c]);if(block>=0)canvas.drawRect(xx,yy+ch*(7-block)/8f,xx+cw,yy+ch,paint);else canvas.drawText(chars[r],c,1,xx,yy+baseline,paint);paint.setFakeBoldText(false);}
-  paint.setTextSize(cellSize);paint.setTextScaleX(1f);
+  float xx=originX+c*cw,yy=originY+displayRow*ch;
+  // Move the receiver readout backgrounds with the text below the taller buttons.
+  float offset=!profile && receiverRow>0 && r>0 && r<=4 ? ch*.065f*(5-r) : 0;
+  if(background[r][c]!=BG){paint.setColor(background[r][c]);canvas.drawRect(xx,yy+offset,xx+cw+.2f,yy+offset+ch+.2f,paint);}
+  if(chars[r][c]=='▲'||chars[r][c]=='▼'){
+   drawArrow(canvas,xx+cw/2,yy+ch/2,chars[r][c]=='▲');
+   continue;
+  }
+  if(chars[r][c]=='⚙' && r==panelSplit()-1){
+   outline(canvas,r,c-3,7);
+   float cx=xx+cw/2,cy=yy+ch/2,radius=ch*.45f;
+   canvas.save();
+   paint.setColor(ACCENT);
+   for(int tooth=0;tooth<8;tooth++){
+    canvas.drawRect(cx-radius*.17f,cy-radius,cx+radius*.17f,cy-radius*.65f,paint);
+    canvas.rotate(45,cx,cy);
+   }
+   canvas.restore();
+   canvas.drawCircle(cx,cy,radius*.77f,paint);
+   paint.setColor(BG);
+   canvas.drawCircle(cx,cy,radius*.34f,paint);
+   continue;
+  }
+  boolean enlarge=receiverRow>=0 && r<=receiverRow && !profile && chars[r][c]>' ' && chars[r][c]<127;
+  float textY=yy+baseline;
+  if(enlarge){
+   paint.setTextSize(baseSize*(r==receiverRow?1.26f:1.18f));
+   paint.setTextScaleX(r==receiverRow?.86f:.91f);
+   textY=yy+(ch-paint.ascent()-paint.descent())/2;
+   textY+=offset;
+  }
+  if(chars[r][c]!=' '){paint.setColor(foreground[r][c]);paint.setFakeBoldText(bold[r][c]);int block="▁▂▃▄▅▆▇█".indexOf(chars[r][c]);if(block>=0)canvas.drawRect(xx,yy+ch*(7-block)/8f,xx+cw,yy+ch,paint);else canvas.drawText(chars[r],c,1,xx,textY,paint);paint.setFakeBoldText(false);}
+  if(enlarge){paint.setTextSize(baseSize);paint.setTextScaleX(1f);}
   if(underline[r][c]){paint.setColor(foreground[r][c]);canvas.drawLine(xx,yy+baseline+2,xx+cw,yy+baseline+2,paint);}
  }
- if(!profile)drawCalls(canvas);
+ drawSites(canvas,baseSize);
+ boolean single=tuner!=null && tuner.mode!=0 && !profile && !settingsPanel();
+ if(single){
+  if(!showKeyboard())tuner.draw(canvas,originX+cw,lowerPanelStart()*ch,originX+(cols-1)*cw,rows*ch,ch);
+ }else if(!profile){drawCalls(canvas);if(aliasCount>0)drawAliases(canvas);}
  if(menuItems!=null){keyboardKeys.clear();drawPanelMenu(canvas);}else if(showKeyboard())drawKeyboard(canvas);else keyboardKeys.clear();
- for(int headerRow=0;headerRow<2;headerRow++){if(profile&&headerRow>0)continue;String header=new String(chars[headerRow]);for(String label:new String[]{" Audio Test "," Testing... "," Settings ",inputLabel(header)}){int start=label.isEmpty()?-1:header.indexOf(label);if(start>=0){paint.setColor(ORANGE);paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(Math.max(1.5f,cw*.09f));canvas.drawRoundRect(originX+start*cw+1,headerRow*ch+1,originX+(start+label.length())*cw-1,(headerRow+1)*ch-1,3,3,paint);paint.setStyle(Paint.Style.FILL);}}}
- int start=recordColumn(),recordRow=recordRow();if(!profile&&start>=0){int dot=start+5;paint.setColor(BG);canvas.drawRect(originX+dot*cw,recordRow*ch+2,originX+(dot+1)*cw,(recordRow+1)*ch-2,paint);paint.setColor(foreground[recordRow][dot]);canvas.drawCircle(originX+(dot+.5f)*cw,(recordRow+.5f)*ch,Math.max(3,cw*.3f),paint);}
- if(!profile&&recordGesture&&recordEligible&&!recordWasOn&&!recordStarted&&start>=0){float fraction=Math.min(1f,(android.os.SystemClock.uptimeMillis()-recordDownAt)/(float)recordHoldMillis);paint.setColor(ORANGE);paint.setStrokeWidth(3);canvas.drawLine(originX+start*cw,(recordRow+1)*ch-4,originX+(start+7*fraction)*cw,(recordRow+1)*ch-4,paint);postInvalidateDelayed(16);}
+ if(!profile&&!showKeyboard()&&menuItems==null){
+  for(int r=0;r<(single?split:rows);r++){
+   if(chars[r][cols-1]!='╯' && r!=split)continue;
+   String line=new String(chars[r]);
+   int shortcut=line.lastIndexOf(" Profiles ");
+   if(r==split && shortcut>=0 && line.contains("Now Playing"))outline(canvas,r,shortcut,10);
+  }
+ }
+ for(int headerRow=0;headerRow<2;headerRow++){if(profile&&headerRow>0)continue;String header=new String(chars[headerRow]);for(String label:new String[]{" Audio Test "," Testing... "," Settings "}){int start=label.isEmpty()?-1:header.indexOf(label);if(start>=0){outline(canvas,headerRow,start,label.length());}}}
+ inputBox.setEmpty();
+ String header=new String(chars[0]),input=inputLabel(header);
+ if(!input.isEmpty()){
+  int left=header.indexOf(input);
+  inputBox.set(originX+(left-2)*cw,0,originX+(left+input.length()+5)*cw,ch*1.32f);
+  drawReceiverButton(canvas,inputBox,input.trim(),baseSize,0);
+ }
+ int start=recordColumn(),recordRow=recordRow();
+ recBox.setEmpty();
+ if(!profile&&start>=0){
+  recBox.set(originX+(start-5)*cw,recordRow*ch,originX+(start+7)*cw,(recordRow+1.32f)*ch);
+  drawReceiverButton(canvas,recBox,"Rec",baseSize,foreground[recordRow][start+5]);
+  if(recordGesture&&recordEligible&&!recordWasOn&&!recordStarted){
+   float fraction=Math.min(1f,(android.os.SystemClock.uptimeMillis()-recordDownAt)/(float)recordHoldMillis);
+   paint.setColor(ORANGE);paint.setStrokeWidth(3);
+   canvas.drawLine(recBox.left,recBox.bottom-4,recBox.left+recBox.width()*fraction,recBox.bottom-4,paint);
+   postInvalidateDelayed(16);
+  }
+ }
+ if(pinchGroup>=0 && !textSizeLocked){
+  String label=" "+groups[pinchGroup]+" "+Math.round(100*zoom[pinchGroup])+"% ";
+  float width=paint.measureText(label),left=(getWidth()-width)/2;
+  paint.setColor(BG);canvas.drawRect(left,ch,left+width,ch*2,paint);
+  paint.setColor(ORANGE);canvas.drawText(label,left,ch+baseline,paint);
+ }
  if(cursor&&x<cols&&y<rows){if((android.os.SystemClock.uptimeMillis()/500)%2==0){paint.setColor(ORANGE);canvas.drawRect(originX+x*cw,y*ch,originX+x*cw+Math.max(2f,cw*.16f),(y+1)*ch,paint);}postInvalidateDelayed(80);}
  }
- private int panelSplit(){return spectrumPanelRows>0?spectrumPanelRows:Math.max(5,(rows-1)/4);}
+ private int panelSplit(){return spectrumPanelRows>0?spectrumPanelRows:Math.max(5,(rows-1)/4)+2;}
  private int lowerPanelStart(){return lowerPanelRow>0?lowerPanelRow:panelSplit();}
- private boolean profileKeyboard(){return showKeyboard()&&profileField<=6;}
- private float keyboardTop(){return (lowerPanelStart()+1)*ch;}
- private float keyboardBottom(){return rows*ch;}
- private boolean showKeyboard(){return menuItems==null&&profileField>=0&&!hardwareKeyboard;}
+ boolean editingField(){return profileField>=0;}
+ private synchronized boolean settingsPanel(){
+  int split=lowerPanelStart();
+  return split>=0 && split<rows && new String(chars[split]).contains("2 Settings");
+ }
+ private boolean inlineEditor(){
+  return callTable() && (profileField==0 || profileField==10) && !settingsPanel()
+      && new String(chars[callHeader-1]).contains("Now Playing");
+ }
+ private boolean profileKeyboard(){return showKeyboard()&&profileField<=6&&!settingsPanel()&&!inlineEditor();}
+ private float keyboardTop(){return settingsPanel()?ch:(lowerPanelStart()+1)*ch;}
+ private float keyboardBottom(){return (settingsPanel()?lowerPanelStart():rows)*ch;}
+ private static final String[][] NUMBER_PAD={
+  {"7","8","9"},
+  {"4","5","6"},
+  {"1","2","3"},
+  {"-","0",".","Esc"},
+  {"Left","Bksp","Enter","Right"}
+ };
+ boolean previewKeyboard;
+ private boolean showKeyboard(){return menuItems==null&&profileField>=0&&(!hardwareKeyboard||previewKeyboard);}
  private void drawKeyboard(Canvas canvas){float left=originX+cw,right=originX+(cols-1)*cw,top=keyboardTop(),bottom=keyboardBottom();paint.setColor(BG);canvas.drawRect(left,top,right,bottom,paint);keyboardKeys.clear();
   if(profileField==10){float old=paint.getTextSize();paint.setTextSize(ch*.9f);String[] choices={"Left","Right","Enter","Esc"};for(int i=0;i<choices.length;i++)drawKey(canvas,choices[i],left+(i%2)*(right-left)/2,top+(i/2)*(bottom-top)/2,(right-left)/2,(bottom-top)/2);paint.setTextSize(old);return;}
-  if(profileField>=7){String[][] numeric={{"7","8","9","Bksp"},{"4","5","6","Left"},{"1","2","3","Right"},{"-","0",".","Enter","Esc"}};float height=(bottom-top)/4f,old=paint.getTextSize();paint.setTextSize(ch*(cols<100?1.3f:.8f));for(int r=0;r<4;r++){float width=(right-left)/numeric[r].length;for(int i=0;i<numeric[r].length;i++)drawKey(canvas,numeric[r][i],left+i*width,top+r*height,width,height);}paint.setTextSize(old);return;}
+  if(profileField>=7){
+   float height=(bottom-top)/NUMBER_PAD.length,old=paint.getTextSize();
+   paint.setTextSize(Math.min(height*.62f,ch*(cols<100?1.3f:.8f)));
+   for(int r=0;r<NUMBER_PAD.length;r++){
+    String[] row=NUMBER_PAD[r];
+    float width=(right-left)/row.length;
+    for(int i=0;i<row.length;i++)drawKey(canvas,row[i],left+i*width,top+r*height,width,height);
+   }
+   paint.setTextSize(old);return;
+  }
   String[][] board=symbols?new String[][]{{"1","2","3","4","5","6","7","8","9","0"},{"@","#","$","%","&","*","(",")","_"},{"Shift","?","!","=","+",":",";","'","\"","Bksp"}}:new String[][]{{"q","w","e","r","t","y","u","i","o","p"},{"a","s","d","f","g","h","j","k","l"},{"Shift","z","x","c","v","b","n","m","Bksp"}};
   float rowHeight=(bottom-top)/4f,oldSize=paint.getTextSize();paint.setTextSize(Math.min(ch*(cols<100?1.3f:.85f),rowHeight*.47f));
   for(int r=0;r<3;r++){float width=(right-left)/board[r].length;for(int i=0;i<board[r].length;i++)drawKey(canvas,board[r][i],left+i*width,top+r*rowHeight,width,rowHeight);}
-  String[] actions={symbols&&profileField!=3?"ABC":"123","-","/",".",",","Space","Prev",profileField==6?"Save":"Next","Esc"};float[] units={1.2f,1,1,1,1,3,1.3f,1.5f,1.2f};float total=0;for(float unit:units)total+=unit;float xx=left;
+  String[] actions={symbols&&profileField!=3?"ABC":"123","-","/",".",",","Space","Prev",profileField==6?"Save":profileField==0&&!new String(chars[0]).contains("Profile Setup")?"Enter":"Next","Esc"};float[] units={1.2f,1,1,1,1,3,1.3f,1.5f,1.2f};float total=0;for(float unit:units)total+=unit;float xx=left;
   for(int i=0;i<actions.length;i++){float width=(right-left)*units[i]/total;drawKey(canvas,actions[i],xx,top+3*rowHeight,width,rowHeight);xx+=width;}paint.setTextSize(oldSize);
  }
  private void drawKey(Canvas canvas,String raw,float xx,float yy,float width,float height){String label=raw.length()==1&&shift&&!symbols?raw.toUpperCase(java.util.Locale.ROOT):raw;RectF box=new RectF(xx+3,yy+3,xx+width-3,yy+height-3);Key key=new Key(raw,box);keyboardKeys.add(key);boolean selected=pressedKey!=null&&pressedKey.label.equals(raw);paint.setColor(selected?0xff203d49:0xff12212b);canvas.drawRoundRect(box,6,6,paint);paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(1.5f);paint.setColor(selected?ORANGE:0xff384858);canvas.drawRoundRect(box,6,6,paint);paint.setStyle(Paint.Style.FILL);boolean allowed=profileField>=7?(raw.length()!=1||Character.isDigit(raw.charAt(0))||((profileField==7||profileField==9)&&raw.equals("."))||(profileField==8&&raw.equals("-"))):profileField!=3||raw.length()!=1||Character.isDigit(raw.charAt(0))||raw.equals(".")||raw.equals(",")||raw.equals(" ");paint.setColor(allowed?ACCENT:0xff748596);float textSize=paint.getTextSize(),measured=paint.measureText(label);if(measured>box.width()-12)paint.setTextSize(textSize*(box.width()-12)/measured);Paint.FontMetrics fm=paint.getFontMetrics();canvas.drawText(label,box.centerX()-paint.measureText(label)/2,box.centerY()-(fm.ascent+fm.descent)/2,paint);paint.setTextSize(textSize);}
@@ -183,12 +540,55 @@ final class TerminalView extends View implements InputManager.InputDeviceListene
  }
  private String volumeLabel(String header){int start=header.indexOf(" Volume ");if(start<0)return "";int end=header.indexOf('%',start);if(end<0)return "";end+=2;if(end<header.length()&&header.charAt(end)=='M')end+=2;return header.substring(start,Math.min(header.length(),end));}
  private String inputLabel(String header){int start=header.indexOf(" Input /");if(start<0)return "";int end=header.indexOf('─',start);return header.substring(start,end<0?header.length()-1:end);}
- private synchronized int volumeValue(){String header="";for(int r=0;r<Math.min(3,rows);r++)if(new String(chars[r]).contains(" Volume "))header=new String(chars[r]);int start=header.indexOf(" Volume "),end=start<0?-1:header.indexOf('%',start);try{return start<0||end<0?-1:Integer.parseInt(header.substring(start+8,end));}catch(NumberFormatException e){return -1;}}
- private synchronized int receiverSettingAt(float px,float py){int row=(int)(py/ch),col=(int)((px-originX)/cw),split=panelSplit();if(px<originX||row<split-2||row>=split)return -1;String line=new String(chars[row]);String[] labels={"Frequency:","Gain:","Squelch:","Sample rate:"};for(int i=0;i<labels.length;i++){int start=line.indexOf(labels[i]);if(start<0)continue;int end=cols-1;for(String next:labels){int at=line.indexOf(next);if(at>start)end=Math.min(end,at-1);}if(col>=start-1&&col<end)return i;}return -1;}
+ private synchronized int volumeValue(){String header="";for(int r=0;r<Math.min(5,rows);r++)if(new String(chars[r]).contains(" Volume "))header=new String(chars[r]);int start=header.indexOf(" Volume "),end=start<0?-1:header.indexOf('%',start);try{return start<0||end<0?-1:Integer.parseInt(header.substring(start+8,end));}catch(NumberFormatException e){return -1;}}
+ private synchronized int receiverSettingAt(float px,float py){
+  int row=(int)(py/ch),col=(int)((px-originX)/cw),split=panelSplit();
+  if(px<originX||row<1||row>=split||row>=rows)return -1;
+  String line=new String(chars[row]);
+  int rate=line.indexOf("Sample rate:");
+  if(rate>=0 && col>=rate-1 && col<cols-1)return 3;
+  return -1;
+ }
  private synchronized int recordRow(){for(int r=0;r<Math.min(rows,2);r++)if(new String(chars[r]).contains(" Rec . "))return r;return 0;}
  private synchronized int recordColumn(){return rows>0?new String(chars[recordRow()]).indexOf(" Rec . "):-1;}
  private synchronized boolean recordingEnabled(){return nativeRecording;}
- private synchronized boolean onRecorder(float px,float py){return profileField==-2&&inputRecMenu()&&menuRecBox.contains(px,py);}
+ // Bind a gesture to its initial control, even when the finger leaves the header.
+ private int headerColumn=-1,headerRow;
+ private synchronized boolean headerGesture(MotionEvent e){
+  int action=e.getActionMasked();
+  if(action==MotionEvent.ACTION_DOWN){
+   headerColumn=-1;
+   int row=(int)(e.getY()/ch),col=(int)((e.getX()-originX)/cw);
+   if(menuItems!=null || !callTable() || row!=callHeader-1 || col<filterStart || col>=cols-1 ||
+      !new String(chars[row]).contains("Now Playing") || (tuner!=null && tuner.mode!=0))return false;
+   cancelRecordingHold();
+   headerColumn=col;headerRow=row;
+   downX=e.getX();downY=e.getY();requestFocus();
+   return true;
+  }
+  if(headerColumn<0)return false;
+  if(action==MotionEvent.ACTION_UP && callTable() && headerRow==callHeader-1){
+   float dx=e.getX()-downX,dy=e.getY()-downY;
+   float distance=Math.max(Math.abs(dx),Math.abs(dy));
+   int slop=android.view.ViewConfiguration.get(getContext()).getScaledTouchSlop();
+   int button=0;
+   if(distance>slop){
+    if(distance<Math.max(2*slop,ch*.9f)){headerColumn=-1;return true;}
+    button=(Math.abs(dx)>Math.abs(dy)?dx:-dy)>0?66:67;
+   }
+   send("\033[<"+button+";"+(headerColumn+1)+";"+(headerRow+1)+"M");
+   if(button==0)performClick();
+  }
+  if(action!=MotionEvent.ACTION_MOVE)headerColumn=-1;
+  return true;
+ }
+ private boolean gearDown;
+ private synchronized boolean gearAt(float px,float py){
+  int row=panelSplit()-1;
+  return cols>=7 && row>=0 && row<rows && chars[row][cols-5]=='⚙' && (int)(py/ch)==row &&
+         px>=originX+(cols-8)*cw && px<originX+(cols-1)*cw;
+ }
+ private synchronized boolean onRecorder(float px,float py){return profileField<0 && menuItems==null && recBox.contains(px,py);}
  private void clickRecorder(){send("\033[95~");}
  void cancelRecordingHold(){removeCallbacks(recordHold);recordEligible=false;tracking=false;dragMode=0;oskGesture=false;pressedKey=null;removeCallbacks(pulse);haptics.clear();pulsePosted=false;postInvalidate();}
  private void updateHardwareKeyboard(){boolean detected=false;for(int id:InputDevice.getDeviceIds()){InputDevice device=InputDevice.getDevice(id);if(id>=0&&device!=null&&!device.isVirtual()&&device.getKeyboardType()==InputDevice.KEYBOARD_TYPE_ALPHABETIC){detected=true;break;}}boolean changed=hardwareKeyboard!=detected;hardwareKeyboard=detected;if(changed)cancelRecordingHold();invalidate();}
@@ -198,44 +598,75 @@ final class TerminalView extends View implements InputManager.InputDeviceListene
  @Override public void onInputDeviceRemoved(int id){updateHardwareKeyboard();}
  @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(!focus)cancelRecordingHold();else updateHardwareKeyboard();}
  @Override protected void onDetachedFromWindow(){cancelRecordingHold();inputs.unregisterInputDeviceListener(this);super.onDetachedFromWindow();}
- private synchronized boolean nativePanelMenu(){String header=new String(chars[0]);return header.contains("1 Profiles")||header.contains("1 Profile Setup")||header.contains("1 Settings");}
+ private synchronized boolean nativePanelMenu(){String header=new String(chars[0]);return header.contains("1 Profiles")||header.contains("1 Profile Setup")||settingsPanel();}
  private void liveDrag(float px,float py){if(!tracking||cursor||profileField>=0)return;float dx=px-downX,dy=py-downY,density=getResources().getDisplayMetrics().density;
-  if(dragMode==0){if(downSetting>=0&&Math.abs(dy)>12*density&&Math.abs(dy)>Math.abs(dx)*1.4f)dragMode=2;else if(graphStart&&Math.abs(dx)>12*density&&Math.abs(dx)>Math.abs(dy)*1.4f&&startVolume>=0)dragMode=1;else if((downY>=lowerPanelStart()*ch || (downY>=ch && downY<panelSplit()*ch && nativePanelMenu()))&&Math.abs(dy)>12*density&&Math.abs(dy)>Math.abs(dx)*1.4f)dragMode=3;}
-  if(dragMode==1){int target=Math.max(0,Math.min(100,startVolume+(int)(dx/(8*density))));if(target!=lastVolume){lastVolume=target;send("\033[92;"+target+"~");}}
+  if(dragMode==0 && Math.abs(dy)>12*density && Math.abs(dy)>Math.abs(dx)*1.4f){
+   if(downSetting>=0)dragMode=2;
+   else if(graphStart&&startVolume>=0)dragMode=1;
+   else if(downY>=lowerPanelStart()*ch || (downY>=ch && downY<panelSplit()*ch && nativePanelMenu()))dragMode=3;
+  }
+  if(dragMode==1){int target=Math.max(0,Math.min(100,startVolume+(int)(-dy/(8*density))));if(target!=lastVolume){lastVolume=target;send("\033[92;"+target+"~");}}
   else if(dragMode==2||dragMode==3){int notch=Math.max(-32,Math.min(32,(int)(-dy/(32*density)))),delta=notch-lastNotch;if(delta==0)return;lastNotch=notch;
    if(dragMode==2){while(delta!=0){int n=Math.max(-8,Math.min(8,delta));send("\033[91;"+downSetting+";"+n+"~");delta-=n;}}
    else{int col=Math.max(1,Math.min(cols,(int)((downX-originX)/cw)+1)),row=Math.max(1,Math.min(rows,(int)(downY/ch)+1));for(int i=0;i<Math.abs(delta);i++)send("\033[<"+(delta>0?65:64)+";"+col+";"+row+"M");}
   }
  }
- @Override public boolean onTouchEvent(MotionEvent event){int action=event.getActionMasked();float px=event.getX(),py=event.getY();
-  if(menuItems!=null&&action==MotionEvent.ACTION_DOWN){cancelRecordingHold();recordGesture=false;recordKeyGesture=false;}
-  if(menuItems!=null&&(recordGesture||(action==MotionEvent.ACTION_DOWN&&onRecorder(px,py)))){
-   if(action==MotionEvent.ACTION_DOWN){cancelRecordingHold();recordGesture=true;recordEligible=true;recordWasOn=recordingEnabled();recordStarted=false;recordDownAt=android.os.SystemClock.uptimeMillis();if(!recordWasOn)postDelayed(recordHold,recordHoldMillis);invalidate();return true;}
-   if(action==MotionEvent.ACTION_MOVE&&!onRecorder(px,py))cancelRecordingHold();
-   if(action==MotionEvent.ACTION_POINTER_DOWN||action==MotionEvent.ACTION_CANCEL){cancelRecordingHold();recordGesture=false;return true;}
-   if(action==MotionEvent.ACTION_UP){boolean stop=recordEligible&&recordWasOn&&!recordStarted&&onRecorder(px,py)&&recordingEnabled();cancelRecordingHold();recordGesture=false;if(stop)clickRecorder();performClick();}return true;
+ @Override public boolean onTouchEvent(MotionEvent event){if(pinch(event)){headerColumn=-1;return true;}if(headerGesture(event))return true;int action=event.getActionMasked();float px=event.getX(),py=event.getY();
+  if(action==MotionEvent.ACTION_DOWN)gearDown=menuItems==null && profileField<0 && gearAt(px,py);
+  if(gearDown){
+   if(action==MotionEvent.ACTION_UP && gearAt(px,py))send("\033[20~");
+   if(action!=MotionEvent.ACTION_MOVE && action!=MotionEvent.ACTION_DOWN)gearDown=false;
+   return true;
   }
-  if(menuItems!=null){if(action==MotionEvent.ACTION_DOWN){menuDownY=py;menuDownScroll=menuScroll;}else if(action==MotionEvent.ACTION_MOVE){int change=(int)((menuDownY-py)/ch);menuScroll=Math.max(0,Math.min(menuItems.length-1,menuDownScroll+change));menuSelected=menuScroll;invalidate();}else if(action==MotionEvent.ACTION_UP){if(Math.abs(py-menuDownY)>ch*.35f)return true;for(int i=0;i<menuBoxes.size();i++)if(menuBoxes.get(i).contains(px,py)){chooseMenu(menuScroll+i);return true;}if(py<ch||py>=(panelSplit()-1)*ch)dismissPanelMenu();}return true;}
+  if(menuItems==null && tuner!=null && tuner.mode!=0 && !settingsPanel() && !showKeyboard() && profileField==-2 &&
+     tuner.touch(event,lowerPanelStart()*ch,nativePanelMenu()))return true;
+  if(menuItems!=null&&action==MotionEvent.ACTION_DOWN){menuDownY=py;menuDownX=px;menuDownSelection=menuSelected;menuDragged=false;cancelRecordingHold();recordGesture=false;}
+  if(menuItems!=null){
+   if(action==MotionEvent.ACTION_MOVE || action==MotionEvent.ACTION_UP){
+    float travel=Math.abs(px-menuDownX)>Math.abs(py-menuDownY)?(menuDownX-px)*ch/Math.max(ch,tilePitch*.6f):py-menuDownY;
+    if(Math.abs(travel)>ch*.35f)menuDragged=true;
+    if(menuDragged){
+     int target=menuDownSelection+Math.round(travel/ch);
+     menuSelected=Math.max(0,Math.min(menuItems.length-1,target));
+     invalidate();
+    }else if(action==MotionEvent.ACTION_UP){
+     for(int i=0;i<menuBoxes.size();i++)if(menuBoxes.get(i).contains(px,py)){chooseMenu(menuScroll+i);return true;}
+     dismissPanelMenu();
+    }
+   }
+   return true;
+  }
   if(action==MotionEvent.ACTION_DOWN){cancelRecordingHold();recordGesture=false;requestFocus();downX=px;downY=py;tracking=true;downSetting=receiverSettingAt(px,py);startVolume=volumeValue();lastVolume=startVolume;lastNotch=0;SpectrumFrame graph=spectrumFrame;graphStart=graph!=null&&graph.cols==cols&&graph.rows==rows&&py>=graph.top*ch&&py<graph.bottom*ch&&px>=originX+2*cw&&px<originX+(cols-2)*cw;
-   if(showKeyboard()&&py>=keyboardTop()&&py<keyboardBottom()){pressedKey=keyAt(px,py);oskGesture=true;invalidate();return true;}
+   if(showKeyboard()&&py>=keyboardTop()&&py<keyboardBottom()&&px>=originX+cw&&px<originX+(cols-1)*cw){pressedKey=keyAt(px,py);oskGesture=true;invalidate();return true;}
    if(onRecorder(px,py)){recordGesture=true;recordEligible=true;recordWasOn=recordingEnabled();recordStarted=false;recordDownAt=android.os.SystemClock.uptimeMillis();if(!recordWasOn)postDelayed(recordHold,recordHoldMillis);invalidate();}return true;}
   if(oskGesture){if(action==MotionEvent.ACTION_MOVE){pressedKey=keyAt(px,py);invalidate();}if(action==MotionEvent.ACTION_UP){Key key=keyAt(px,py);oskGesture=false;pressedKey=null;tracking=false;if(key!=null&&showKeyboard())activateKey(key);invalidate();performClick();}if(action==MotionEvent.ACTION_CANCEL||action==MotionEvent.ACTION_POINTER_DOWN)cancelRecordingHold();return true;}
-  if(recordGesture){if(action==MotionEvent.ACTION_MOVE&&!onRecorder(px,py))cancelRecordingHold();if(action==MotionEvent.ACTION_POINTER_DOWN||action==MotionEvent.ACTION_CANCEL)cancelRecordingHold();if(action==MotionEvent.ACTION_UP){boolean stop=recordEligible&&recordWasOn&&!recordStarted&&onRecorder(px,py)&&recordingEnabled();cancelRecordingHold();recordGesture=false;if(stop)clickRecorder();performClick();}if(action==MotionEvent.ACTION_CANCEL)recordGesture=false;return true;}
+  if(recordGesture){if(action==MotionEvent.ACTION_MOVE&&!onRecorder(px,py))cancelRecordingHold();if(action==MotionEvent.ACTION_POINTER_DOWN||action==MotionEvent.ACTION_CANCEL)cancelRecordingHold();if(action==MotionEvent.ACTION_UP){boolean stop=recordEligible&&recordWasOn&&!recordStarted&&onRecorder(px,py)&&recordingEnabled();boolean hint=recordEligible&&!recordStarted&&!recordWasOn&&onRecorder(px,py);
+   cancelRecordingHold();recordGesture=false;
+   if(hint)android.widget.Toast.makeText(getContext(),"Hold Rec to start recording",android.widget.Toast.LENGTH_SHORT).show();
+   if(stop)clickRecorder();performClick();}if(action==MotionEvent.ACTION_CANCEL)recordGesture=false;return true;}
   if(action==MotionEvent.ACTION_CANCEL||action==MotionEvent.ACTION_POINTER_DOWN){cancelRecordingHold();return true;}
   if(action==MotionEvent.ACTION_MOVE){liveDrag(px,py);return true;}
   if(action==MotionEvent.ACTION_UP){if(!tracking)return true;liveDrag(px,py);tracking=false;if(dragMode!=0){dragMode=0;return true;}float dx=px-downX,dy=py-downY,density=getResources().getDisplayMetrics().density,split=lowerPanelStart()*ch;
+   if(dx>48*density && dx>Math.abs(dy)*1.4f && (profilePanel() || settingsPanel() || new String(chars[0]).contains("1 Profile Setup"))){
+    send("\033");return true;
+   }
    if(downY>=split&&py>=split&&Math.abs(dx)>48*density&&Math.abs(dx)>Math.abs(dy)*1.4f){send(dx<0?"\033[99C":"\033[99D");return true;}
    if(Math.abs(dx)>12*density||Math.abs(dy)>12*density)return true;
-   int col=(int)((px-originX)/cw)+1,displayRow=(int)(py/ch),row=displayRow+1;if(profileKeyboard()&&!profileInPanel1&&displayRow>=1&&displayRow<lowerPanelStart()+1)row+=lowerPanelStart()-1;String header=new String(chars[0]),input=inputLabel(header);int inputAt=input.isEmpty()?-1:header.indexOf(input);
-   if(!cursor&&profileField==-2&&row==1&&inputAt>=0&&col>inputAt&&col<=inputAt+input.length()&&inputAction!=null){inputAction.run();return true;}
+   int col=(int)((px-originX)/cw)+1,displayRow=(int)(py/ch),row=siteTouchRow(aliasTouchRow(col-1,py,displayRow),py)+1;if(profileKeyboard()&&!profileInPanel1&&displayRow>=1&&displayRow<lowerPanelStart()+1)row+=lowerPanelStart()-1;
+   if(!cursor&&profileField==-2&&inputBox.contains(px,py)&&inputAction!=null){inputAction.run();return true;}
    if(px>=originX&&col>0&&col<=cols&&row>0&&row<=rows){send("\033[<0;"+col+";"+row+"M");send("\033[<0;"+col+";"+row+"m");}performClick();return true;
   }return true;
  }
- synchronized String debugState(){JSONObject state=new JSONObject();try{int[] screen=new int[2];getLocationOnScreen(screen);state.put("screenX",screen[0]).put("screenY",screen[1]).put("windowFocus",hasWindowFocus()).put("headerText",new String(chars[0])).put("inputForeground",foreground[0][Math.min(9,cols-1)]).put("inputBackground",background[0][Math.min(9,cols-1)]).put("tracking",tracking).put("cols",cols).put("rows",rows).put("cw",cw).put("ch",ch).put("originX",originX).put("inputMenu",menuItems!=null).put("menuTitle",menuTitle).put("recording",nativeRecording).put("recLeft",menuRecBox.left).put("recTop",menuRecBox.top).put("recRight",menuRecBox.right).put("recBottom",menuRecBox.bottom).put("menuScroll",menuScroll).put("menuSelected",menuSelected).put("menuItems",menuItems==null?new JSONArray():new JSONArray(Arrays.asList(menuItems))).put("drawFrames",drawFrames).put("elapsedRealtimeNanos",android.os.SystemClock.elapsedRealtimeNanos()).put("spectrumPanelRows",panelSplit()).put("lowerPanelRow",lowerPanelStart()).put("spectrumFrames",spectrumFrames).put("spectrumPoints",spectrumFrame==null?0:spectrumFrame.levels.length).put("spectrumTop",spectrumFrame==null?0:spectrumFrame.top*ch).put("spectrumBottom",spectrumFrame==null?0:spectrumFrame.bottom*ch).put("profileField",profileField).put("profileInPanel1",profileInPanel1).put("aliasFontTop",aliasFontTop).put("aliasFontBottom",aliasFontBottom).put("hardwareKeyboard",hardwareKeyboard).put("oskVisible",showKeyboard()).put("profileKeyboardBottom",profileKeyboard()).put("keyboardTop",keyboardTop()).put("keyboardBottom",keyboardBottom()).put("dragMode",dragMode).put("tickRequests",tickRequests).put("startRequests",startRequests).put("stopRequests",stopRequests).put("keyRequests",keyRequests).put("hapticAccepted",hapticAccepted);JSONArray list=new JSONArray();for(Key key:keyboardKeys){JSONObject k=new JSONObject();k.put("label",key.label).put("left",key.box.left).put("top",key.box.top).put("right",key.box.right).put("bottom",key.box.bottom);list.put(k);}state.put("keys",list);}catch(Exception ignored){}return state.toString();}
- @Override public boolean onKeyUp(int code,KeyEvent event){if(recordKeyGesture&&(code==KeyEvent.KEYCODE_ENTER||code==KeyEvent.KEYCODE_SPACE)){boolean stop=recordEligible&&recordWasOn&&!recordStarted&&recordingEnabled()&&inputRecMenu()&&menuSelected==0;cancelRecordingHold();recordGesture=recordKeyGesture=false;if(stop)clickRecorder();return true;}return super.onKeyUp(code,event);}
+ synchronized String debugState(){JSONObject state=new JSONObject();try{int[] screen=new int[2];getLocationOnScreen(screen);if(tuner!=null)tuner.debug(state);
+ JSONArray boxes=new JSONArray();for(RectF r:menuBoxes)boxes.put(new JSONArray(new float[]{r.left,r.top,r.right,r.bottom}));state.put("tiles",boxes);
+ for(int i=0;i<groups.length;i++)state.put(groups[i]+"Zoom",zoom[i]);
+ state.put("screenX",screen[0]).put("screenY",screen[1]).put("windowFocus",hasWindowFocus()).put("headerText",new String(chars[0])).put("inputForeground",foreground[0][Math.min(9,cols-1)]).put("inputBackground",background[0][Math.min(9,cols-1)]).put("tracking",tracking).put("cols",cols).put("rows",rows).put("cw",cw).put("ch",ch).put("originX",originX).put("inputMenu",menuItems!=null).put("menuTitle",menuTitle).put("recording",nativeRecording).put("recLeft",recBox.left).put("recTop",recBox.top).put("recRight",recBox.right).put("recBottom",recBox.bottom).put("menuScroll",menuScroll).put("menuSelected",menuSelected).put("menuScroll",menuScroll).put("menuVisible",menuBoxes.size()).put("menuItems",menuItems==null?new JSONArray():new JSONArray(Arrays.asList(menuItems))).put("drawFrames",drawFrames).put("elapsedRealtimeNanos",android.os.SystemClock.elapsedRealtimeNanos()).put("spectrumPanelRows",panelSplit()).put("lowerPanelRow",lowerPanelStart()).put("spectrumFrames",spectrumFrames).put("spectrumPoints",spectrumFrame==null?0:spectrumFrame.levels.length).put("spectrumTop",spectrumFrame==null?0:spectrumFrame.top*ch).put("spectrumBottom",spectrumFrame==null?0:spectrumFrame.bottom*ch).put("profileField",profileField).put("profileInPanel1",profileInPanel1).put("callRowHeight",callRowHeight()).put("aliasRowHeight",aliasRowHeight()).put("dashboardTextSize",dashboardTextSize(paint.getTextSize())).put("baseTextSize",paint.getTextSize()).put("aliasFontTop",aliasFontTop).put("aliasFontBottom",aliasFontBottom).put("hardwareKeyboard",hardwareKeyboard).put("oskVisible",showKeyboard()).put("profileKeyboardBottom",profileKeyboard()).put("keyboardTop",keyboardTop()).put("keyboardBottom",keyboardBottom()).put("dragMode",dragMode).put("tickRequests",tickRequests).put("startRequests",startRequests).put("stopRequests",stopRequests).put("keyRequests",keyRequests).put("hapticAccepted",hapticAccepted);JSONArray list=new JSONArray();for(Key key:keyboardKeys){JSONObject k=new JSONObject();k.put("label",key.label).put("left",key.box.left).put("top",key.box.top).put("right",key.box.right).put("bottom",key.box.bottom);list.put(k);}state.put("keys",list);}catch(Exception ignored){}return state.toString();}
  @Override public boolean performClick(){super.performClick();return true;}
  @Override public boolean onCheckIsTextEditor(){return false;}
- @Override public boolean onKeyDown(int code,KeyEvent event){if(menuItems!=null){if(inputRecMenu()&&menuSelected==0&&(code==KeyEvent.KEYCODE_ENTER||code==KeyEvent.KEYCODE_SPACE)){if(event.getRepeatCount()==0){cancelRecordingHold();recordGesture=recordKeyGesture=recordEligible=true;recordWasOn=recordingEnabled();recordStarted=false;recordDownAt=android.os.SystemClock.uptimeMillis();if(!recordWasOn)postDelayed(recordHold,recordHoldMillis);invalidate();}return true;}if(recordKeyGesture){cancelRecordingHold();recordGesture=recordKeyGesture=false;}if(code==KeyEvent.KEYCODE_ESCAPE||code==KeyEvent.KEYCODE_BACK){dismissPanelMenu();return true;}if(code==KeyEvent.KEYCODE_DPAD_UP||code==KeyEvent.KEYCODE_DPAD_DOWN){menuSelected=Math.max(0,Math.min(menuItems.length-1,menuSelected+(code==KeyEvent.KEYCODE_DPAD_UP?-1:1)));invalidate();return true;}if(code==KeyEvent.KEYCODE_MOVE_HOME||code==KeyEvent.KEYCODE_MOVE_END){menuSelected=code==KeyEvent.KEYCODE_MOVE_HOME?0:menuItems.length-1;invalidate();return true;}if(code==KeyEvent.KEYCODE_ENTER||code==KeyEvent.KEYCODE_SPACE){chooseMenu(menuSelected);return true;}return true;}String value=null;switch(code){case KeyEvent.KEYCODE_DPAD_LEFT:value="\033[D";break;case KeyEvent.KEYCODE_DPAD_RIGHT:value="\033[C";break;case KeyEvent.KEYCODE_DPAD_UP:value="\033[A";break;case KeyEvent.KEYCODE_DPAD_DOWN:value="\033[B";break;case KeyEvent.KEYCODE_ENTER:value="\r";break;case KeyEvent.KEYCODE_ESCAPE:value="\033";break;case KeyEvent.KEYCODE_DEL:value="\177";break;case KeyEvent.KEYCODE_FORWARD_DEL:value="\033[3~";break;case KeyEvent.KEYCODE_TAB:value=event.isShiftPressed()?"\033[Z":"\t";break;case KeyEvent.KEYCODE_MOVE_HOME:value="\033[H";break;case KeyEvent.KEYCODE_MOVE_END:value="\033[F";break;case KeyEvent.KEYCODE_F9:value="\033[20~";break;case KeyEvent.KEYCODE_F10:value="\033[21~";break;default:int character=event.getUnicodeChar();if(character>=32)value=new String(Character.toChars(character));}
+ @Override public boolean onKeyDown(int code,KeyEvent event){
+  if(code==KeyEvent.KEYCODE_NUMPAD_ENTER || code==KeyEvent.KEYCODE_DPAD_CENTER)code=KeyEvent.KEYCODE_ENTER;
+  if(code==KeyEvent.KEYCODE_ENTER && event.getRepeatCount()>0)return true;
+  if(menuItems!=null){if(code==KeyEvent.KEYCODE_ESCAPE||code==KeyEvent.KEYCODE_BACK){dismissPanelMenu();return true;}if(code==KeyEvent.KEYCODE_DPAD_LEFT)code=KeyEvent.KEYCODE_DPAD_UP;if(code==KeyEvent.KEYCODE_DPAD_RIGHT)code=KeyEvent.KEYCODE_DPAD_DOWN;if(code==KeyEvent.KEYCODE_DPAD_UP||code==KeyEvent.KEYCODE_DPAD_DOWN){menuSelected=Math.max(0,Math.min(menuItems.length-1,menuSelected+(code==KeyEvent.KEYCODE_DPAD_UP?-1:1)));invalidate();return true;}if(code==KeyEvent.KEYCODE_MOVE_HOME||code==KeyEvent.KEYCODE_MOVE_END){menuSelected=code==KeyEvent.KEYCODE_MOVE_HOME?0:menuItems.length-1;invalidate();return true;}if(code==KeyEvent.KEYCODE_ENTER||code==KeyEvent.KEYCODE_SPACE){chooseMenu(menuSelected);return true;}return true;}if(tuner!=null && tuner.mode!=0 && profileField==-2 && !nativePanelMenu() && tuner.key(code))return true;String value=null;switch(code){case KeyEvent.KEYCODE_DPAD_LEFT:value="\033[D";break;case KeyEvent.KEYCODE_DPAD_RIGHT:value="\033[C";break;case KeyEvent.KEYCODE_DPAD_UP:value="\033[A";break;case KeyEvent.KEYCODE_DPAD_DOWN:value="\033[B";break;case KeyEvent.KEYCODE_ENTER:value="\r";break;case KeyEvent.KEYCODE_ESCAPE:value="\033";break;case KeyEvent.KEYCODE_DEL:value="\177";break;case KeyEvent.KEYCODE_FORWARD_DEL:value="\033[3~";break;case KeyEvent.KEYCODE_TAB:value=event.isShiftPressed()?"\033[Z":"\t";break;case KeyEvent.KEYCODE_MOVE_HOME:value="\033[H";break;case KeyEvent.KEYCODE_MOVE_END:value="\033[F";break;case KeyEvent.KEYCODE_F9:value="\033[20~";break;case KeyEvent.KEYCODE_F10:value="\033[21~";break;default:int character=event.getUnicodeChar();if(character>=32)value=new String(Character.toChars(character));}
   if(value!=null){send(value);return true;}return super.onKeyDown(code,event);
  }
 }

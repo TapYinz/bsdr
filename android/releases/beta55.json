@@ -1,0 +1,24 @@
+{
+  "package": "org.tapyinz.bsdr",
+  "abi": "arm64-v8a",
+  "min_api": 28,
+  "target_api": 34,
+  "apk": "BSDR-Android-arm64-beta55.apk",
+  "sha256": "2601ddc4eb37f1bf445d203dd793dfe47f861adfbb06bfb53d19b260cc7441b2",
+  "native_sha256": "0e7199b167c57fc80b7500ca4b0aae6cac0024896bc21a83c565e64457725923",
+  "native_dependencies": [
+    "liblog.so",
+    "libaaudio.so",
+    "libandroid.so",
+    "libm.so",
+    "libdl.so",
+    "libc.so"
+  ],
+  "mode": "Native BSDR terminal + touch keys, in-process DSD P25 decoder, Android USB FD and AAudio",
+  "signing": "Development certificate; not a production release key",
+  "version_code": 55,
+  "version_name": "0.3.0-android-beta55",
+  "debuggable": false,
+  "signer_certificate_sha256": "59f71647201401b94fef7e7536aa80710349caf28e2792f0b34cec40b2a60339",
+  "validation": "HD1901 preview core self-test 0, device_panel_one.py portrait and landscape passed Input edge tap, enlarged Rec bounds and unchanged panel height. Lower left Rec edge showed hold hint in landscape."
+}

@@ -27,7 +27,7 @@ extern "C" int bsdr_audio_offline();
 
 NativeReceiver::NativeReceiver(NativeConfig value):RtlInput("","",""),config(std::move(value)) {
     bsdr_pipeline::initialize();
-    message="Decoder stopped / Space Start";
+    message="Decoder stopped / Enter Start";
 }
 NativeReceiver::~NativeReceiver() {
     if(!worker.joinable())return;
@@ -58,6 +58,15 @@ void NativeReceiver::ended(dsd_opts*,dsd_state*,void* context) {
 }
 void NativeReceiver::run() {
 #ifdef BSDR_ANDROID
+    if(config.singleMode==3){
+        fm.hz=std::llround(std::stod(config.frequency)*1e6);
+        fm.gain=std::stoi(config.gain);fm.sql=std::stoi(config.squelch);
+        fm.volume=config.volume;fm.mute=config.muted;
+        {std::lock_guard guard(fm.lock);fm.sequence=0;}
+        auto status=fm.run(stopping,ready);
+        {std::lock_guard guard(statusMutex);workerStatus=status;}
+        ready=false;running=false;return;
+    }
     extern void bsdr_android_prepare_usb();
     bsdr_android_prepare_usb();
     if(config.captureRateHz){auto rate=std::to_string(config.captureRateHz);setenv("BSDR_RTL_CAPTURE_RATE_HZ",rate.c_str(),1);}else unsetenv("BSDR_RTL_CAPTURE_RATE_HZ");
@@ -68,9 +77,12 @@ void NativeReceiver::run() {
     if(opts && state) {
         dsd_exitflag_store(0);
         initOpts(opts); initState(state);
-        std::vector<std::string> args={"bsdr",(config.calibration || config.p25Phase==1)?"-f1":config.p25Phase==2?"-f2":"-ft","-mq","-i",
+        std::vector<std::string> args={"bsdr",config.singleMode==1?"-fA":config.singleMode==2?"-fM":(config.calibration || config.p25Phase==1)?"-f1":config.p25Phase==2?"-f2":"-ft","-i",
             config.replay?"iqreplay:"+config.input:config.input.empty()?"rtl:"+config.device+":"+config.frequency+"M:"+config.gain+":0:48:0:2":config.input,
             "-o","pulse","-g",std::to_string(config.volume/10.0),"--squelch",config.squelch};
+        if(config.singleMode==1 || config.singleMode==2){
+            args.insert(args.end(),{"-n",std::to_string(std::max(1,config.volume))});
+        }else args.insert(args.begin()+2,"-mq");
         if(config.replay) {
             args.push_back("--iq-replay");args.push_back(config.input);
             args.push_back("--iq-replay-rate");args.push_back("realtime");
@@ -94,7 +106,7 @@ void NativeReceiver::run() {
             bool policyReady=true;
             if(!config.calibration) {
                 std::lock_guard lock(statusMutex);
-                if(defaultMute) {
+                if(defaultMute && !config.singleMode) {
                     dsd_tg_policy_entry fallback{};
                     std::snprintf(fallback.mode,sizeof fallback.mode,"%s",initialListening.contains(0) && initialListening.at(0)?"A":"B");
                     // set_mode edits EXISTING ranges only. Include ID 0 so audio whose
@@ -104,7 +116,7 @@ void NativeReceiver::run() {
                         policyReady=(dsd_tg_policy_set_mode(state,id,id,enabled?"A":"B")==0) && policyReady;
                 }
             }
-            std::fprintf(stderr,"BSDR P25 decoder: Phase 1=%d Phase 2=%d DMR=%d; QPSK=%d\n",
+            std::fprintf(stderr,"BSDR decoder: Phase 1=%d Phase 2=%d DMR=%d; QPSK=%d\n",
                          opts->frame_p25p1,opts->frame_p25p2,opts->frame_dmr,opts->mod_qpsk);
             opts->frontend_kind=DSD_FRONTEND_NONE;
             opts->errorbars=0;opts->verbose=0;
@@ -120,7 +132,7 @@ void NativeReceiver::run() {
         freeState(state);
     }
     std::free(opts); std::free(state);
-    {std::lock_guard lock(statusMutex);workerStatus=result==0?"Decoder stopped / Space Start":"Decoder failed ("+std::to_string(result)+") / Space retry / decoder.log";}
+    {std::lock_guard lock(statusMutex);workerStatus=result==0?"Decoder stopped / Enter Start":"Decoder failed ("+std::to_string(result)+") / Enter retry / decoder.log";}
     ready=false;running=false;
 }
 bool NativeReceiver::fresh() const {
@@ -129,13 +141,13 @@ bool NativeReceiver::fresh() const {
 void NativeReceiver::update(const std::string& frequency,const std::string&,const std::string& gain) {
     if(calibrating()) {advanceCalibration();message=calibrationStatus();return;}
     if(userPaused) {
-        message=running?"Decoder stopping...":"Decoder stopped / Space Start";
+        message=running?"Decoder stopping...":"Decoder stopped / Enter Start";
         calls.clear();spectrum.db.clear();return;
     }
     if(running)return;
     {std::lock_guard lock(statusMutex);message=workerStatus;}
     calls.clear();spectrum.db.clear();
-    if(config.replay || !config.input.empty() || stopping)return;
+    if(config.replay || !config.input.empty() || stopping || config.singleMode==3)return;
     auto now=std::chrono::steady_clock::now();
     if(retryAt.time_since_epoch().count()==0)retryAt=now+std::chrono::seconds(3);
     if(now<retryAt)return;
@@ -146,6 +158,17 @@ void NativeReceiver::update(const std::string& frequency,const std::string&,cons
 }
 void NativeReceiver::process() {
     if(userPaused || !ready || !running) return;
+#ifdef BSDR_ANDROID
+    if(config.singleMode==3){
+        std::lock_guard guard(fm.lock);
+        if(serial!=fm.sequence){
+            serial=fm.sequence;center=fm.tuned;span=FmAudio::rate;
+            spectrum.append(fm.fft.data(),fm.fft.size());spectrum.transform();
+            lastFrame=std::chrono::steady_clock::now();
+        }
+        message=fresh()?"FM / live RF":"FM / waiting for input";return;
+    }
+#endif
     float bins[DSD_WIDEBAND_SPECTRUM_BINS]; uint32_t hz=0,width=0,frame=0;
     int count=rtl_stream_wideband_spectrum_get(bins,DSD_WIDEBAND_SPECTRUM_BINS,&hz,&width,&frame);
     if(count>0 && frame!=serial) {
@@ -165,6 +188,12 @@ void NativeReceiver::process() {
             calibrationScores[calibrationIndex].observe(state->p25_last_cc_msg_time_m,
                 state->p25_p1_fec_ok,state->p25_p1_fec_err,dsd_decode_now_mono_s());
         calls.clear();message=calibrationStatus();return;
+    }
+    if(config.singleMode) {
+        calls.clear();
+        const char* mode=config.singleMode==1?"NFM":"AM";
+        message=std::string(mode)+(fresh()?" / live RF":" / waiting for input");
+        return;
     }
     double age=dsd_decode_now_mono_s()-state->p25_last_cc_msg_time_m;
     bool verified=state->p25_last_cc_msg_time_m>engineStartedAt && age>=0 && age<5;
@@ -206,8 +235,18 @@ void NativeReceiver::process() {
 }
 std::string NativeReceiver::apply(const std::string& name,const std::string& value,uint32_t talkgroup) {
     if(calibrating() && name!="Profile" && name!="Filter" && name!="Sort" && name!="Pause" && name!="Limit" && name!="Talkgroup" && name!="Name")
-        return "Cancel control calibration with Space before changing receiver settings";
+        return "Cancel control calibration with Enter before changing receiver settings";
 #ifdef BSDR_ANDROID
+    if(config.singleMode==3){
+        if(name=="Frequency")fm.hz=std::llround(std::stod(value)*1e6);
+        else if(name=="Gain")fm.gain=std::stoi(value);
+        else if(name=="Squelch")fm.sql=std::stoi(value);
+        else if(name=="Volume")fm.volume=std::stoi(value);
+        else if(name=="Mute")fm.mute=value=="On";
+        else if(name=="Recording")return "Recording unavailable in broadcast FM";
+        else if(name=="Sample rate")return "FM uses 1.536 Msps";
+        return "";
+    }
     if(name=="Sample rate"){
         if(config.replay)return "Recorded IQ sample rate is fixed";
         if(running)return "Stop reception before changing sample rate";
@@ -222,12 +261,14 @@ std::string NativeReceiver::apply(const std::string& name,const std::string& val
         return "Start the decoder before changing "+name;
     }
     int result=-1;
-    if(name=="Frequency") result=dsd_app_command_set_u32(DSD_APP_CMD_RTL_SET_FREQ,static_cast<uint32_t>(std::stod(value)*1e6));
+    if(name=="Frequency") result=dsd_app_command_set_u32(config.singleMode?DSD_APP_CMD_MANUAL_TUNE:DSD_APP_CMD_RTL_SET_FREQ,static_cast<uint32_t>(std::llround(std::stod(value)*1e6)));
     else if(name=="Gain") result=dsd_app_command_set_i32(DSD_APP_CMD_RTL_SET_GAIN,static_cast<int32_t>(std::stod(value)));
     else if(name=="Squelch") {double db=std::stod(value);result=dsd_app_command_submit(DSD_APP_CMD_RTL_SET_SQL_DB,&db,sizeof db);}
     else if(name=="Volume") {
         int level=std::stoi(value);
-        result=dsd_app_command_set_i32(DSD_APP_CMD_GAIN_SET,std::max(1,level/10));
+        result=(config.singleMode==1 || config.singleMode==2)
+            ?dsd_app_command_set_i32(DSD_APP_CMD_AGAIN_SET,std::max(1,level))
+            :dsd_app_command_set_i32(DSD_APP_CMD_GAIN_SET,std::max(1,level/10));
         bool silent=config.muted || level==0;
         const auto* opts=dsd_app_get_latest_opts_snapshot();
         if(opts && (opts->audio_out==0)!=silent) result=dsd_app_command_action(DSD_APP_CMD_TOGGLE_MUTE);
@@ -323,11 +364,11 @@ void NativeReceiver::advanceCalibration() {
                  score.frequency.c_str(),score.observations,score.good,score.bad);
     if(!calibrationCancelled && ++calibrationIndex<calibrationScores.size()) {launchCalibrationCandidate();return;}
     config.calibration=false;userPaused=true;stopping=false;calibrationStage=CalibrationStage::Idle;
-    if(calibrationCancelled)message="Control calibration cancelled / Space Start";
+    if(calibrationCancelled)message="Control calibration cancelled / Enter Start";
     else {
         auto best=bestControl(calibrationScores);
         calibrationResult=best?calibrationScores[*best].frequency:std::string{};
-        message=best?"Control calibration complete":"No valid P25 control found / Space retry";
+        message=best?"Control calibration complete":"No valid P25 control found / Enter retry";
     }
 }
 std::string NativeReceiver::calibrationStatus() const {
@@ -336,5 +377,5 @@ std::string NativeReceiver::calibrationStatus() const {
     const auto& score=calibrationScores[std::min(calibrationIndex,calibrationScores.size()-1)];
     return "Calibrating "+std::to_string(calibrationIndex+1)+"/"+std::to_string(calibrationScores.size())+
         " / "+score.frequency+" MHz / "+(calibrationStage==CalibrationStage::Starting?"starting":
-        calibrationStage==CalibrationStage::Stopping?"stopping":std::to_string(std::max<decltype(left)>(0,left))+"s / "+std::to_string(score.observations)+" valid observations")+" / Space Cancel";
+        calibrationStage==CalibrationStage::Stopping?"stopping":std::to_string(std::max<decltype(left)>(0,left))+"s / "+std::to_string(score.observations)+" valid observations")+" / Enter Cancel";
 }

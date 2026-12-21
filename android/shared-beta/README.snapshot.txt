@@ -1,1 +1,1 @@
-Shared BSDR sources from the Android beta24 build workspace. This snapshot keeps Android builds independent of unreleased changes in the Linux terminal tree. prepare_sources.py prefers this directory. The original unmodified build-workspace snapshot is attached to the Android beta24 release.
+Android beta55 uses this snapshot for Android builds. prepare_sources.py stages it independently of the Linux terminal tree.

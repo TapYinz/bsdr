@@ -109,7 +109,14 @@ struct Model {
     vector<Setting> settings = defaults();
     optional<Editor> editor;
     bool auxiliaryPanelOpen=false;
-    int focus=0, page=0, selected=0;
+    int focus=0, page=0, selected=0, callScroll=0;
+    int singleMode=0;
+    bool offline=false,demoVisible=false,demoActive=false,demoRequested=false;
+    bool demoVisibilityRequested=false;
+    // Demo is a virtual entry after None, never a saved RF profile or site.
+    bool demoHighlighted() const {return demoVisible && profileSelectorIndex==1;}
+    int profileChoice() const {return profileSelectorIndex-(demoVisible && profileSelectorIndex>0?1:0);}
+
     bool liveInput=false, nativeInput=false, settingsOpen=false, replayInput=false, trunkFollowing=true;
     bool audioTestRequested=false,audioTestActive=false,decoderToggleRequested=false;
     bool audioAccessDialog=false,audioAccessSelected=false,audioAccessRequested=false;
@@ -119,9 +126,17 @@ struct Model {
     int calibrationSeconds() const {
         return calibrationTimeOverride?stoi(value("Calibration time")):(profile()?profile()->calibrationSeconds:8);
     }
-    bool inSettings(size_t index) const {return index==12 || index==13 || index==15 || (!touchDashboard && index==16) || (touchDashboard && (index==10 || index==11));}
+    bool inSettings(size_t index) const {if(singleMode)return index==1 || index==2;return index==12 || index==13 || index==15 || (!touchDashboard && index==16) || (touchDashboard && (index==1 || index==2 || index==10 || index==11));}
     string decoderState="Stopped";
+    static constexpr double defaultAutoMsps=1.536;
     string detectedSampleRate="...";
+    string autoRateLabel() const {
+        if(!touchDashboard || replayInput || settings[3].value!="Auto" || (editor && editor->setting==3))return "";
+        char fallback[24];
+        snprintf(fallback,sizeof fallback,"%.3f",defaultAutoMsps);
+        const string rate=nativeInput && detectedSampleRate!="..."?detectedSampleRate:string(fallback);
+        return " Sample rate: "+rate+" Msps (auto) ";
+    }
     ProfileWizard wizard;
     bool importLegacy=false,multiMode=false,externalInput=false;
     int volumeDelta=0;optional<int> volumeTarget;bool muteToggleRequested=false;
@@ -138,11 +153,18 @@ struct Model {
         page=static_cast<int>(string("2341").find(order[pos]));focus=1;aliasFocus=false;
     }
     bool touchDashboard=false;
-    int touchEditorMode() const {if(wizard.active)return wizard.selectingSite?-1:wizard.field;if(profileSelectorOpen)return -3;if(editor){auto index=editor->setting;if(touchDashboard){if(settings[index].kind==Kind::Choice)return 10;if(settings[index].kind==Kind::Text)return 0;if(settings[index].kind==Kind::Number)return index==1?7:index==2?8:9;}if(!settingsOpen && index<=2)return index==0?9:static_cast<int>(index)+6;}return -2;}
+    bool wizardPaused=false,wizardFromPicker=false;
+    bool headerEditing() const {
+        return touchDashboard && !settingsOpen && editor &&
+            (editor->setting==4 || editor->setting==5 || editor->setting==9);
+    }
+    int touchEditorMode() const {if(wizard.active)return (wizardPaused || wizard.selectingSite)?-1:wizard.field;if(profileSelectorOpen && !settingsOpen)return -3;if(editor){auto index=editor->setting;if(touchDashboard){if(settings[index].kind==Kind::Choice)return 10;if(settings[index].kind==Kind::Text)return 0;if(settings[index].kind==Kind::Number)return index==1?7:index==2?8:9;}if(!settingsOpen && index<=2)return index==0?9:static_cast<int>(index)+6;}return -2;}
 
     bool combinedListening=false,aliasFocus=false,recordingToggleRequested=false;
+    bool eventsExpanded=false;
+    static constexpr array<int,10> touchSettings{1,2,-2,-3,15,-1,12,13,10,11};
     int aliasSelected=0,siteSelected=0,eventScroll=0,settingsMenuScroll=0;
-    string channelHint="Select a profile/site / Space Start calibrates if no control is saved";
+    string channelHint="Select a profile/site / Enter Start calibrates if no control is saved";
     vector<ManualProfile> profiles;
     map<string,string> controlChoices,controlNotes;
     string groupPolicy;
@@ -170,12 +192,13 @@ struct Model {
     void closeInfo() {infoKind=0;page=infoReturnPage;}
     void openInfo() {
         infoReturnPage=page;
-        infoProfile=profileSelectorOpen && profileSelectorIndex<static_cast<int>(settings[14].choices.size())?settings[14].choices[profileSelectorIndex]:value("Profile");
+        infoProfile=profileSelectorOpen && profileChoice()<static_cast<int>(settings[14].choices.size())?settings[14].choices[profileChoice()]:value("Profile");
         infoKind=profileSelectorOpen || page!=3?1:2;
         infoSite=infoProfile==value("Profile")?siteSelected:0;
         infoScroll=0;page=3;focus=1;
     }
     vector<string> infoLines() const {
+        if(profileSelectorOpen && demoHighlighted())return {"Demo","Simulated calls and aliases. No radio or audio required."};
         const auto* p=infoTarget();
         if(!p)return {"No profile information configured.","Select a profile with e, then press ? for info."};
         const auto& site=p->sites[clamp(infoSite,0,static_cast<int>(p->sites.size())-1)];
@@ -226,8 +249,26 @@ struct Model {
         lines.push_back("Audience file: "+path.string());
         return lines;
     }
+    int siteCursor=-1;
+    bool siteStartPending=false,stopForSelection=false;
+    bool liveSiteSelection() const {return touchDashboard && nativeInput && !offline && !externalInput && !replayInput && !singleMode;}
+    int highlightedSite() const {return siteCursor<0?siteSelected:siteCursor;}
+    void tapSite(int index) {
+        focus=1;
+        if(!liveSiteSelection() && !(touchDashboard && offline && !demoActive)){previewSite(index);return;}
+        page=0;aliasFocus=false;eventsExpanded=false;
+        if(offline){previewSite(index);profileLoadRequested=true;return;}
+        siteCursor=-1;
+        if(configurationBusy() && index==siteSelected && decoderState!="Stopping" && !profileSelectionChanged)return;
+        stopForSelection|=configurationBusy();
+        siteSelected=index;
+        settings[0].value=chosenControl();
+        siteStartPending=true;
+        channelHint.clear();
+    }
     void previewSite(int index) {
-        if(configurationBusy() && index!=siteSelected) {channelHint="Stop reception with Space before changing site";return;}
+        siteCursor=-1;
+        if(configurationBusy() && index!=siteSelected) {channelHint="Stop reception with Enter before changing site";return;}
         siteSelected=index;
         if(nativeInput && decoderState=="Stopped" && profile())settings[0].value=chosenControl();
     }
@@ -270,15 +311,19 @@ struct Model {
         throw runtime_error("Unknown setting");
     }
     bool begin(size_t index) {
-        if(editor || index>=settings.size()) return false;
+#ifdef BSDR_ANDROID
+        if(touchDashboard && index==8){recordingToggleRequested=true;return true;}
+#endif
+        if(editor || index>=settings.size() || (touchDashboard && index==0)) return false;
         if(disabled(index) || (settingsOpen && !inSettings(index))) return false;
         if(index==15)settings[index].value=to_string(calibrationSeconds());
         if(index==14) {
             focus=1;page=3;settingsOpen=false;infoKind=0;profileSelectorOpen=true;
             profileSelectorIndex=static_cast<int>(find(settings[14].choices.begin(),settings[14].choices.end(),settings[14].value)-settings[14].choices.begin());
+            if(demoVisible && (profileSelectorIndex>0 || demoActive))++profileSelectorIndex;
             return true;
         }
-        if(profileSelectorOpen)return false;
+        if(profileSelectorOpen && !settingsOpen)return false;
         if(!settingsOpen) {
             focus=settings[index].panel==0?0:1;
             if(settings[index].panel>0) page=settings[index].panel-1;
@@ -287,19 +332,31 @@ struct Model {
         return true;
     }
     bool selectProfileChoice() {
-        int action=profileSelectorIndex-static_cast<int>(settings[14].choices.size());
+        if(demoHighlighted()){
+            if(configurationBusy() && !liveSiteSelection())return false;
+            stopForSelection=configurationBusy();siteStartPending=false;siteCursor=-1;
+            demoRequested=!demoActive;profileSelectorOpen=false;page=0;focus=1;return true;
+        }
+        int action=profileChoice()-static_cast<int>(settings[14].choices.size());
         if(action==2){page=combinedListening?0:2;aliasFocus=combinedListening;focus=1;profileSelectorOpen=false;return true;}
-        if(configurationBusy()) {channelHint="Stop reception with Space before changing Profile";return false;}
+        if(configurationBusy() && (action>=0 || !liveSiteSelection())) {channelHint="Stop reception before editing profiles";return false;}
+        if(action<0 && liveSiteSelection() && settings[14].choices[profileChoice()]==value("Profile")){
+            profileSelectorOpen=false;siteCursor=-1;page=3;focus=1;return true;
+        }
+        if(demoActive && action>=0){channelHint="Choose a radio profile or None before editing";return false;}
         if(action>=0) {
             if(action==0)wizard.begin(nullptr);
             else if(!profile()){channelHint="Select a profile first";return false;}
             else if(action==1)wizard.begin(profile(),static_cast<int>(sites().size()));
             else if(action==3)importLegacy=true;
+            wizardFromPicker=wizard.active;
             profileSelectorOpen=false;return true;
         }
-        settings[14].value=settings[14].choices[profileSelectorIndex];previewSite(0);
+        settings[14].value=settings[14].choices[profileChoice()];
+        siteCursor=-1;siteStartPending=false;siteSelected=0;
+        if(nativeInput && (profile() || liveSiteSelection()))settings[0].value=chosenControl();
         profileSelectorOpen=false;profileSelectionChanged=true;
-        channelHint="Space Start uses saved control or calibrates all candidates";return true;
+        channelHint=offline?"Tap a site to save / select Input to listen":"Tap a site to listen or scan candidates";return true;
     }
     string primaryAction() const {
         if(recalibrationPending || decoderState=="Calibrating")return "Cancel";
@@ -309,14 +366,14 @@ struct Model {
         return "Start";
     }
     bool activatePrimary() {
-        if(!nativeInput || editor || wizard.active || settingsOpen)return false;
+        if(offline || !nativeInput || editor || wizard.active || settingsOpen)return false;
         const auto action=primaryAction();
         if(action=="Wait")return false;
         if(action=="Select") {
             if(profileSelectorOpen && !infoKind)return selectProfileChoice();
             begin(14);
-            if(profiles.empty())profileSelectorIndex=static_cast<int>(settings[14].choices.size());
-            channelHint="Choose a profile or + New profile / Space Select";
+            if(profiles.empty())profileSelectorIndex=static_cast<int>(settings[14].choices.size())+int(demoVisible);
+            channelHint="Choose a profile or + New profile / Enter Select";
             return true;
         }
         decoderToggleRequested=true;return true;
@@ -364,10 +421,10 @@ struct Model {
         }
         if(s.name=="Name" && !e.pending.empty() && talkgroup()==0) {e.error="Enter a talkgroup ID first";return false;}
         bool profileChanged=s.name=="Profile";
-        if(profileChanged && configurationBusy()) {e.error="Stop reception with Space before changing Profile";return false;}
+        if(profileChanged && configurationBusy()) {e.error="Stop reception with Enter before changing Profile";return false;}
         if(s.name=="Calibration time")calibrationTimeOverride=true;
         s.value=e.pending; editor.reset();
-        if(profileChanged) {previewSite(0);channelHint="Space Start uses saved control or calibrates all candidates";}
+        if(profileChanged) {previewSite(0);channelHint="Enter starts reception or scans candidates";}
         return true;
     }
     bool key(const string& key) {
@@ -391,7 +448,11 @@ struct Model {
             if(key=="enter") {audioAccessRequested=audioAccessSelected;audioAccessDialog=false;return true;}
             return false;
         }
-        if(wizard.active)return wizard.key(key);
+        if(wizard.active){
+            wizardPaused=false;
+            if(touchDashboard && key=="escape" && wizardFromPicker)profileSelectorOpen=true;
+            return wizard.key(key);
+        }
         if(editor) {
             auto& e=*editor; const auto& s=settings[e.setting];
             if(key=="escape") { editor.reset(); return true; }
@@ -428,10 +489,16 @@ struct Model {
             } else return false;
             e.error.clear(); return true;
         }
-        if(key==" " && nativeInput && !settingsOpen && (decoderState=="Calibrating" || recalibrationPending))return activatePrimary();
+        if(touchDashboard && (key=="f9" || (settingsOpen && key=="escape"))){
+            settingsOpen=!settingsOpen;settingsMenuScroll=0;return true;
+        }
+        if(touchDashboard && settingsOpen && (key=="up" || key=="down")){
+            settingsMenuScroll=clamp(settingsMenuScroll+(key=="down"?1:-1),0,int(touchSettings.size())-1);return true;
+        }
+        if((key==" " || (touchDashboard && key=="enter" && !profileSelectorOpen && !infoKind)) && nativeInput && !settingsOpen && (decoderState=="Calibrating" || recalibrationPending))return activatePrimary();
         if(!settingsOpen && key==string(1,settings[14].key))return begin(14);
         if(key=="?" && !settingsOpen) {if(infoKind)closeInfo();else openInfo();return true;}
-        if(infoKind) {
+        if(infoKind && !settingsOpen) {
             if(key=="escape") {closeInfo();return true;}
             if(key=="up" || key=="down") {infoScroll=max(0,infoScroll+(key=="down"?1:-1));return true;}
             if(key=="home" || key=="end") {infoScroll=key=="home"?0:1000000;return true;}
@@ -440,35 +507,44 @@ struct Model {
             else if(key!="f10")return false;
         }
         if(key=="\\" && !settingsOpen) {
-            if(configurationBusy()){channelHint="Stop reception with Space before System Edit";return true;}
+            if(configurationBusy()){channelHint="Stop reception with Enter before System Edit";return true;}
             if(!profile()){channelHint="Select a profile before System Edit";return true;}
-            wizard.beginSystem(profile(),siteSelected);profileSelectorOpen=false;return true;
+            wizardFromPicker=false;wizard.beginSystem(profile(),siteSelected);profileSelectorOpen=false;return true;
         }
-        if(touchDashboard && page==3 && !profileSelectorOpen && !infoKind && key=="escape"){page=0;return true;}
-        if(profileSelectorOpen) {
+        if(touchDashboard && page==3 && !settingsOpen && !infoKind && key=="escape"){
+            if(!profileSelectorOpen)return begin(14);
+            profileSelectorOpen=false;page=0;focus=1;return true;
+        }
+        if(profileSelectorOpen && !settingsOpen) {
             if(key=="escape") {profileSelectorOpen=false;return true;}
             if(key=="up" || key=="down") {
-                profileSelectorIndex=clamp(profileSelectorIndex+(key=="down"?1:-1),0,static_cast<int>(settings[14].choices.size())+3);return true;
+                profileSelectorIndex=clamp(profileSelectorIndex+(key=="down"?1:-1),0,static_cast<int>(settings[14].choices.size())+3+int(demoVisible));return true;
             }
             if(key=="enter")return selectProfileChoice();
-            if(key==" ")return nativeInput?activatePrimary():selectProfileChoice();
+            if(key==" ")return nativeInput && !offline?activatePrimary():selectProfileChoice();
             if(key=="left" || key=="right" || key=="f9")profileSelectorOpen=false;
             else return false;
         }
         if(key=="f10" && (!settingsOpen || touchDashboard)) {audioTestRequested=true;return true;}
-        if(key=="f9" || (settingsOpen && key=="escape")) { settingsOpen=!settingsOpen; return true; }
-        if(settingsOpen && touchDashboard && (key=="up" || key=="down")){settingsMenuScroll=clamp(settingsMenuScroll+(key=="down"?1:-1),0,5);return true;}
+        if(key=="f9" || (settingsOpen && key=="escape")) { settingsOpen=!settingsOpen;settingsMenuScroll=0; return true; }
         if(settingsOpen && (key=="tab" || key=="backtab" || key=="left" || key=="right" || key=="1" || key=="2")) return false;
         if(key=="tab" || key=="backtab") { focus=1-focus; return true; }
         if(key=="1" || key=="2") { focus=key[0]-'1'; return true; }
         if(key=="left" || key=="right") { turnPage(key=="right"?1:-1); return true; }
         if(!settingsOpen && focus==0 && (key=="up" || key=="down")) {volumeDelta+=key=="up"?5:-5;return true;}
         if(page==3 && !settingsOpen) {
-            if(key=="c" && nativeInput) {recalibrateRequested=true;return true;}
-            if(key=="enter") {profileLoadRequested=true;return true;}
+            if(key=="c" && nativeInput && !offline) {recalibrateRequested=true;return true;}
+            if(key=="enter") {
+                if(siteCursor>=0 && siteCursor!=siteSelected){tapSite(siteCursor);return true;}
+                if(touchDashboard && nativeInput && !offline)return activatePrimary();
+                profileLoadRequested=true;return true;
+            }
             if(key=="up" || key=="down") {
                 focus=1;int last=hasSiteDirectory()?static_cast<int>(sites().size())-1:0;
-                previewSite(clamp(siteSelected+(key=="down"?1:-1),0,last));return true;
+                int next=clamp(highlightedSite()+(key=="down"?1:-1),0,last);
+                if(liveSiteSelection() && (configurationBusy() || siteStartPending))siteCursor=next;
+                else previewSite(next);
+                return true;
             }
         }
         if(focus==1 && (page==2 || (combinedListening && page==0 && aliasFocus)) && !settingsOpen) {
@@ -481,12 +557,18 @@ struct Model {
                 aliasPreferences[it->first]=it->second.listening;return true;
             }
         }
-        if(key==" " && nativeInput && !settingsOpen)return activatePrimary();
+        if((key==" " || (touchDashboard && key=="enter")) && nativeInput && !settingsOpen)return activatePrimary();
+        if(touchDashboard && focus==1 && page==0 && (key=="up" || key=="down")) {
+            callScroll=max(0,callScroll+(key=="down"?1:-1));return true;
+        }
         if(focus==1 && page==0 && key=="down") { ++selected; return true; }
         if(focus==1 && page==0 && key=="up") { selected=max(0,selected-1); return true; }
         if(key.size()==1) {
             char c=static_cast<char>(tolower(static_cast<unsigned char>(key[0])));
-            for(size_t i=0;i<settings.size();++i) if((settingsOpen?inSettings(i):(i<12 && settings[i].panel==(focus==0?0:page+1))) && settings[i].key==c) return begin(i);
+            for(size_t i=0;i<settings.size();++i) if((settingsOpen?inSettings(i):(i<12 && settings[i].panel==(focus==0?0:page+1))) && settings[i].key==c) {
+                if(touchDashboard && (i==1 || i==2))settingsOpen=true;
+                return begin(i);
+            }
         }
         return false;
     }
@@ -543,6 +625,9 @@ struct Simulation {
 
 static constexpr int background=0x0c1015, foreground=0xc8d2dc;
 static constexpr int dim=0x748596, border=0x384858, accent=0x6cd4cb, gold=0xf2c879;
+#ifdef BSDR_ANDROID
+#include "android_session.hpp"
+#endif
 struct Cell {
     string text=" "; int fg=foreground,bg=background; bool bold=false,underline=false;
 };
@@ -555,6 +640,11 @@ struct Surface {
     }
     void text(int x,int y,const string& text,int fg=foreground,int bg=background,bool bold=false) {
         for(char c:text) { if(x>=width) break; put(x++,y,string(1,c),fg,bg,bold); }
+    }
+    void scrollArrows(int x,int top,int visible,int first,int total) {
+        if(visible<=0 || total<=visible)return;
+        if(first>0)put(x,top,"▲",gold,background,true);
+        if(first+visible<total)put(x,top+visible-1,"▼",gold,background,true);
     }
     void fill(int x,int y,int n,int fg=foreground,int bg=background) { for(int i=0;i<n;++i) put(x+i,y," ",fg,bg); }
     void line(int y,int color) { for(int x=1;x<width-1;++x) put(x,y,"─",color); }
@@ -632,8 +722,9 @@ struct View {
 #endif
     array<Rect,2> panels{};
     vector<Hit> hits;
-    optional<Hit> profileShortcut,profileClose;
-    int aliasFontTop=0,aliasFontBottom=0;Rect dashboardEvents{0,0};int dashboardEventLeft=0;
+    optional<Hit> profileShortcut,demoVisibility,textSizeButton;
+    bool textSizeLocked=false,textSizeRequested=false;
+    int aliasFontTop=0,aliasFontBottom=0,aliasLeft=0,aliasCount=0;Rect dashboardEvents{0,0};
     optional<Hit> navigation,audioTestButton,recordingButton,volumeButton,decoderButton,systemEditButton,wizardCancelButton,infoButton,recalibrateButton,audioAccessCancel,audioAccessApply;
     vector<Hit> siteRows,profileChoiceRows,wizardSiteRows;
     vector<Hit> aliasButtons;
@@ -641,12 +732,18 @@ struct View {
     bool aliasAt(int x,int y) const {return stackedListening?y>=aliasSplitRow:x>=listeningWidth/2;}
     vector<string> previous;
     int lastWidth=0,lastHeight=0,previousProfileMode=-4;
+    bool pickerBelow=false,previousPickerBelow=false;
     bool cursorShown=false;
+    optional<Hit> editField;
     int cursorX=0,cursorY=0;
     int fps=30,p25Phase=0;
     bool compactReceiverControls=false,recordingOn=false;
     void control(Surface& s,const Model& m,size_t index,int& x,int y,int limit,int fieldLimit=24) {
         const auto& item=m.settings[index];
+        const bool narrow=m.touchDashboard && compactReceiverControls && index<3;
+        const bool rate=m.touchDashboard && index==3;
+        const bool readOnly=m.touchDashboard && index==0;
+        const string label=narrow && index==0?"Freq":item.name;
         bool editing=m.editor && m.editor->setting==index;
         string value=editing?m.editor->pending:item.value;
         bool disabled=m.disabled(index);
@@ -654,16 +751,25 @@ struct View {
         if(value.empty() && !editing) value=index==0?"Not set":index==12?"Not set":"All";
         int fieldCap=min(item.panel==0?14:24,fieldLimit);
         int fieldWidth=editing?min(fieldCap,max(item.panel==0 && m.combinedListening?6:10,static_cast<int>(value.size()+2))):min(fieldCap,static_cast<int>(value.size()));
-        int size=static_cast<int>(item.name.size()+item.unit.size())+fieldWidth+5+(item.unit.empty()?0:1);
+        int size=static_cast<int>(label.size()+item.unit.size())+fieldWidth+5+(item.unit.empty()?0:1);
         if(compactReceiverControls && index<4)--size;
+        if(narrow && index==1 && fieldWidth==4)--size;
+        if(readOnly){
+            // Exclude the extra inter-control gap from the centered readout.
+            const int drawnWidth=size-(compactReceiverControls?0:1);
+            x=(s.width-drawnWidth)/2;
+        }
         if(compactReceiverControls && index<4 ? x+size>limit : x+size>=limit) return;
         int start=x;
         s.text(x++,y," ");
-        for(size_t i=0;i<item.name.size();++i)
-            s.put(x++,y,string(1,item.name[i]),i==item.keyPos && !disabled?gold:dim,background,i==item.keyPos && !disabled,i==item.keyPos && !disabled);
+        for(size_t i=0;i<label.size();++i){
+            bool shortcut=i==item.keyPos && !disabled && !rate && !readOnly;
+            s.put(x++,y,string(1,label[i]),shortcut?gold:dim,background,shortcut,shortcut);
+        }
         s.text(x,y,": ",dim); x+=2;
         if(editing) {
             int bg=m.editor->error.empty()?0x203d49:0x652d38;
+            editField=Hit{x,y,fieldWidth,index};
             s.fill(x,y,fieldWidth,foreground,bg);
             size_t offset=m.editor->cursor>=static_cast<size_t>(fieldWidth)?m.editor->cursor-static_cast<size_t>(fieldWidth)+1:0;
             s.text(x,y,value.substr(offset,static_cast<size_t>(fieldWidth)),foreground,bg,true);
@@ -672,18 +778,44 @@ struct View {
         } else {
             string displayed=value.substr(0,static_cast<size_t>(fieldWidth));
             if(value.size()>static_cast<size_t>(fieldWidth) && !displayed.empty()) displayed.back()='~';
-            s.text(x,y,displayed,accent);
+            s.text(x,y,displayed,rate?dim:accent);
         }
         x+=fieldWidth;
-        if(!item.unit.empty()) { s.text(x++,y," "); s.text(x,y,item.unit,dim); x+=static_cast<int>(item.unit.size()); }
+        if(!item.unit.empty()) { if(!(narrow && index==1 && fieldWidth==4))s.text(x++,y," "); s.text(x,y,item.unit,dim); x+=static_cast<int>(item.unit.size()); }
         s.text(x++,y," ");
-        hits.push_back({start,y,x-start,index});
+        if(rate){
+            for(int col=start;col<x;++col){
+                auto& cell=s.cells[y*s.width+col];
+                if(cell.bg==background)cell.bg=0x0d1116;
+            }
+        }
+        if(!readOnly)hits.push_back({start,y,x-start,index});
         ++x;
     }
-    void headerControl(Surface& s,const Model& m,size_t index,int& x,int y,const string& value){
-        const auto& item=m.settings[index];int start=x;int width=static_cast<int>(item.name.size()+value.size()+1);s.fill(start,y,width+1);
-        for(size_t i=0;i<item.name.size();++i)s.put(x++,y,string(1,item.name[i]),i==item.keyPos?gold:dim,background,i==item.keyPos,i==item.keyPos);
-        s.text(x++,y,":",dim);s.text(x,y,value,accent);x+=static_cast<int>(value.size());hits.push_back({start,y,x-start,index});++x;
+    int filterStart=0,filterOffset=0;
+    void headerControl(Surface& s,const Model& m,size_t index,int start,int end,int y,string value){
+        const auto& item=m.settings[index];
+        const string label=index==4 && s.width<=56?"Flt":item.name;
+        const bool editing=m.headerEditing() && m.editor->setting==index;
+        const int bg=editing?0x203d49:background;
+        int x=start;
+        s.fill(start,y,end-start,foreground,bg);
+        for(size_t i=0;i<label.size();++i)
+            s.put(x++,y,string(1,label[i]),i==item.keyPos?gold:dim,bg,i==item.keyPos,i==item.keyPos);
+        s.text(x++,y,":",dim,bg);
+        int width=end-x;
+        if(width<1)return;
+        Hit hit{start,y,end-start,index};
+        hits.push_back(hit);
+        if(editing){
+            editField=hit;
+            if(index==4){
+                filterOffset=max(0,int(m.editor->cursor)-width+1);
+                value=value.substr(filterOffset,width);
+                cursorShown=true;cursorY=y;cursorX=x+int(m.editor->cursor)-filterOffset;
+            }
+        }else if(index==4 && int(value.size())>width)value=value.substr(0,width-1)+"~";
+        s.text(x,y,value.substr(0,width),editing?gold:accent,bg,editing);
     }
     int controlWidth(const Model& m,size_t index) const {
         const auto& item=m.settings[index];bool editing=m.editor && m.editor->setting==index;
@@ -697,11 +829,41 @@ struct View {
     Surface renderSettings(Model& m,int w,int h) {
         Surface s(w,h);
         if(m.touchDashboard){
-            s.box(0,h,true,"1 Settings");string close=" Close ";s.text(w-10,0,close,accent,background,true);navigation=Hit{w-10,0,static_cast<int>(close.size()),0};
-            array<int,6> entries{15,-1,12,13,10,11};int count=max(1,h-2);m.settingsMenuScroll=clamp(m.settingsMenuScroll,0,max(0,6-count));
-            if(m.editor){auto found=find(entries.begin(),entries.end(),static_cast<int>(m.editor->setting));if(found!=entries.end()){int pos=found-entries.begin();if(pos<m.settingsMenuScroll)m.settingsMenuScroll=pos;if(pos>=m.settingsMenuScroll+count)m.settingsMenuScroll=pos-count+1;}}
+            s.box(0,h,true,"2 Settings");string close=" Close ";s.text(w-10,0,close,accent,background,true);navigation=Hit{w-10,0,static_cast<int>(close.size()),0};
+            auto entries=Model::touchSettings;int total=entries.size();
+            if(m.singleMode){entries[4]=-1;total=5;}
+            const int columns=w>=96?2:1;
+            const int lines=(total+columns-1)/columns,visible=max(1,(h-3)/2);
+            auto& scroll=m.settingsMenuScroll;
+            scroll=clamp(scroll,0,max(0,lines-visible));
+            if(m.editor){
+                auto found=find(entries.begin(),entries.begin()+total,static_cast<int>(m.editor->setting));
+                if(found!=entries.begin()+total){
+                    int pos=(found-entries.begin())/columns;
+                    scroll=clamp(scroll,max(0,pos-visible+1),pos);
+                }
+            }
             m.settings[15].value=to_string(m.calibrationSeconds());
-            for(int i=m.settingsMenuScroll;i<min(6,m.settingsMenuScroll+count);++i){int row=1+i-m.settingsMenuScroll;if(entries[i]<0){string label=m.audioTestActive?" Testing... ":" Audio Test ";s.text(3,row,label,accent,background,true);audioTestButton=Hit{3,row,static_cast<int>(label.size()),0};}else{int x=2;control(s,m,entries[i],x,row,w-2);}}
+            for(int i=scroll*columns;i<min(total,(scroll+visible)*columns);++i){
+                int row=3+2*(i/columns-scroll),left=(i%columns)*(w/columns),right=left+w/columns;
+                if(entries[i]==-2){
+                    s.text(left+3,row,"Show Demo profile",dim);
+                    s.text(left+22,row,m.demoVisible?"[On]":"[Off]",accent,background,true);
+                    demoVisibility=Hit{left+1,row,right-left-2,0};
+                }else if(entries[i]==-3){
+                    s.text(left+3,row,"Text Size = ",dim);
+                    s.text(left+15,row,textSizeLocked?"[Locked]":"[Unlocked]",accent,background,true);
+                    textSizeButton=Hit{left+1,row,right-left-2,0};
+                }else if(entries[i]==-1){
+                    string label=m.audioTestActive?" Testing... ":" Audio Test ";
+                    s.text(left+3,row,label,accent,background,true);
+                    audioTestButton=Hit{left+3,row,static_cast<int>(label.size()),0};
+                }else{
+                    int x=left+2;
+                    control(s,m,entries[i],x,row,right-2);
+                }
+            }
+            s.scrollArrows(w-2,3,h-4,scroll*2,2*lines-1);
             s.text(3,h-1,(m.audioTestStatus.empty()?string("Swipe up/down for settings"):m.audioTestStatus).substr(0,w-15),dim);
         }else{
         s.box(0,h-1,true,"Settings");
@@ -733,7 +895,7 @@ struct View {
         }
         if(m.touchDashboard){string test=m.audioTestActive?" Testing... ":" Audio Test ";s.text(3,10,test,accent,background,true);audioTestButton=Hit{3,10,static_cast<int>(test.size()),0};s.text(3,12,m.audioTestStatus.substr(0,w-6),dim);group("Events",{10,11},1,6);}
         string help="F9 / Esc back  highlighted letter edit  q quit";
-        if(!m.settingsOpen && !m.infoKind && !m.profileSelectorOpen && m.focus==0)help="Up/Down Volume +/-5%  Tab lower panel  Space "+m.primaryAction()+"  Left/Right page  q quit";
+        if(!m.settingsOpen && !m.infoKind && !m.profileSelectorOpen && m.focus==0)help="Up/Down Volume +/-5%  Tab lower panel  Enter "+m.primaryAction()+"  Left/Right page  q quit";
         if(m.wizard.active)help=m.wizard.selectingSite?"Up/Down choose site  Enter edit  Esc cancel":"Enter next/save  Up previous field  Shift+Tab back  Esc cancel";
         if(m.combinedListening && !m.editor && !m.settingsOpen && !m.wizard.active && !m.infoKind && !m.profileSelectorOpen)help="Graph swipe: Volume / Tap Volume: Mute / Settings swipe: Up + Down - / Lower swipe: Pages";
         if(m.editor) {
@@ -756,6 +918,19 @@ struct View {
         return s;
     }
     Surface render(Model& m,const Simulation& simulation,int w,int h,const RtlInput* radio=nullptr) {
+        auto surface=renderBody(m,simulation,w,h,radio);
+#ifdef BSDR_ANDROID
+        if(m.touchDashboard && !m.wizard.active && (!m.editor || m.headerEditing())){
+            const int gearRow=panels[0].y+panels[0].h-1;
+            surface.fill(w-8,gearRow,7);
+            surface.put(w-5,gearRow,"⚙",accent);
+        }
+        playbackBusy=m.configurationBusy() || m.audioTestActive;
+#endif
+        return surface;
+    }
+    bool playbackBusy=false;
+    Surface renderBody(Model& m,const Simulation& simulation,int w,int h,const RtlInput* radio){
         if(m.nativeInput) {
             m.detectedSampleRate="...";
             // The published wideband span is the actual capture sample rate.
@@ -768,10 +943,10 @@ struct View {
         }
         audioAccessCancel.reset();audioAccessApply.reset();
 #ifdef BSDR_ANDROID
-        compactReceiverControls=false;canvasSpectrum.clear();spectrumTop=spectrumBottom=0;callHeader=callBottom=callEdge=callCount=0;
+        pickerBelow=false;compactReceiverControls=false;canvasSpectrum.clear();spectrumTop=spectrumBottom=0;callHeader=callBottom=callEdge=callCount=0;
 #endif
         recordingOn=m.value("Recording")=="On";
-        Surface s(w,h);profileShortcut.reset();profileClose.reset();aliasFontTop=aliasFontBottom=0;dashboardEvents={0,0}; hits.clear(); aliasButtons.clear(); siteRows.clear(); profileChoiceRows.clear();wizardSiteRows.clear();systemEditButton.reset();wizardCancelButton.reset(); recalibrateButton.reset(); infoButton.reset(); navigation.reset(); audioTestButton.reset(); recordingButton.reset(); volumeButton.reset(); decoderButton.reset(); cursorShown=false;
+        Surface s(w,h);editField.reset();textSizeButton.reset();demoVisibility.reset();profileShortcut.reset();aliasLeft=aliasCount=aliasFontTop=aliasFontBottom=0;dashboardEvents={0,0}; hits.clear(); aliasButtons.clear(); siteRows.clear(); profileChoiceRows.clear();wizardSiteRows.clear();systemEditButton.reset();wizardCancelButton.reset(); recalibrateButton.reset(); infoButton.reset(); navigation.reset(); audioTestButton.reset(); recordingButton.reset(); volumeButton.reset(); decoderButton.reset(); cursorShown=false;
 #ifdef BSDR_ANDROID
         const int minimumWidth=56;
 #else
@@ -795,34 +970,55 @@ struct View {
 #ifdef BSDR_ANDROID
         bool expanded=(m.touchDashboard && (m.page==3||m.wizard.active||m.profileSelectorOpen||m.infoKind))||m.auxiliaryPanelOpen||(m.editor && m.editor->setting<=2)||(m.wizard.active&&!m.wizard.selectingSite)||m.audioTestActive||!m.audioTestStatus.empty();
         spectrumHeight=max(5,m.touchDashboard?(h-1)/4:expanded?(h-1)/2:(h-1)/4);
+        if(m.touchDashboard)spectrumHeight+=2;
 #endif
         int panelGap=portrait?1:0;
         panels={Rect{0,spectrumHeight},Rect{spectrumHeight+panelGap,h-spectrumHeight-panelGap-1}};
         s.box(0,spectrumHeight,m.focus==0,m.combinedListening?(m.replayInput?"1 Input / IQ REPLAY":radio?"1 Input / RTL-SDR":"1 Input / DEMO"):(m.replayInput?"1 P25 / IQ REPLAY":radio?"1 RTL-SDR / REAL INPUT":"1 RTL-SDR / SIMULATED"));
 #ifdef BSDR_ANDROID
         s.box(0,spectrumHeight,m.focus==0,"1");
-        s.text(8,0,m.replayInput?(portrait?" Input / IQ ":" Input / IQ REPLAY "):radio?(portrait?" Input / RTL ":" Input / RTL-SDR "):" Input / DEMO ",accent,background,true);
+        // TerminalView uses the padded label for both the outline and tap area.
+        string inputLabel=" Input / ";
+        inputLabel+=m.offline?"None":m.replayInput?(portrait?"IQ":"IQ REPLAY"):(radio || m.demoActive)?(portrait?"RTL":"RTL-SDR"):"None";
+        inputLabel.resize(portrait?sizeof(" Input / DEMO ")-1:sizeof(" Input / IQ REPLAY ")-1,' ');
+        s.text(8,0,inputLabel,accent,background,true);
 #endif
         const auto& play=panels[1]; const auto& events=panels[1];
         bool profileMenu=m.touchDashboard&&(m.page==3||m.wizard.active||m.profileSelectorOpen||m.infoKind);
+        const bool showEvents=m.touchDashboard && !profileMenu && !m.settingsOpen && (!m.editor || m.headerEditing()) && !m.audioAccessDialog;
+        if(showEvents){
+            int extra=m.eventsExpanded?min(play.h/3,max(0,play.h-9)):0;
+            panels[1].h-=extra;
+            dashboardEvents={h-1-extra,1+extra};
+        }
         int displayPage=m.touchDashboard?0:m.page;
         Rect calls=play,aliasArea=play;
         if(stackedListening){calls.h=play.h/2;aliasArea.y=play.y+calls.h;aliasArea.h=play.h-calls.h;}
-        Rect eventArea=aliasArea;
-        if(m.touchDashboard){if(!stackedListening){++aliasArea.y;--aliasArea.h;}int eventHeight=max(4,aliasArea.h/3);eventArea={aliasArea.y+aliasArea.h-eventHeight,eventHeight};aliasArea.h-=eventHeight;}
+        if(m.touchDashboard && !stackedListening){++aliasArea.y;--aliasArea.h;}
         aliasSplitRow=aliasArea.y;
-        s.box(play.y,play.h,m.focus==1,m.touchDashboard?"2    Now Playing":m.infoKind==1?"2 Profile Info":m.infoKind==2?"2 Site Info":m.profileSelectorOpen?"2 Select Profile":m.page==3?"2 Profile Setup":m.page==0?"2 Now Playing":m.page==1?"2 Events":"2 Aliases");
-        if(m.touchDashboard){s.put(5,play.y,"─",border);s.put(6,play.y,"─",border);}
-        string frameLabel=string(radio?" RTL / ":" SIM / ")+to_string(fps)+" FPS ";
-        s.text(w-static_cast<int>(frameLabel.size())-2,portrait?2:1,frameLabel,dim);
+        s.box(play.y,play.h,m.focus==1,m.touchDashboard?"2 Now Playing":m.infoKind==1?"2 Profile Info":m.infoKind==2?"2 Site Info":m.profileSelectorOpen?"2 Select Profile":m.page==3?"2 Profile Setup":m.page==0?"2 Now Playing":m.page==1?"2 Events":"2 Aliases");
+        if(m.touchDashboard){
+            const int profilesX=w<=56?18:20;
+            s.fill(16,play.y,profilesX-16);
+            s.text(profilesX,play.y," Profiles ",accent,background,true);
+            profileShortcut=Hit{profilesX,play.y,10,0};
+        }
+        const int rateRow=portrait?3:2;
+        string frameLabel=string(m.demoActive?" DEMO / ":m.offline?" IDLE / ":radio?" RTL / ":" SIM / ")+to_string(fps)+" FPS ";
+        const int frameX=w-2-static_cast<int>(frameLabel.size());
+        s.text(frameX,portrait?2:1,frameLabel,dim);
 #ifdef BSDR_ANDROID
-        string settingsButton=" Settings ";
+        string settingsButton=m.touchDashboard?"     ":" Settings ";
         string testButton=m.audioTestActive?" Testing... ":" Audio Test ";
-        int settingsX=w-static_cast<int>(settingsButton.size())-2;
+        int settingsX=w-static_cast<int>(settingsButton.size())-(m.touchDashboard?4:2);
         int testX=settingsX-static_cast<int>(testButton.size())-1;int testY=0;
         s.text(settingsX,0,settingsButton,accent,background,true);
+        if(m.touchDashboard){
+            s.text(settingsX-1,0," Rec . ",accent,background,true);
+            s.put(settingsX+4,0,".",recordingOn?0xe65d65:dim,background,true);
+        }
         if(!m.touchDashboard)s.text(testX,testY,testButton,accent,background,true);
-        navigation=Hit{settingsX,0,static_cast<int>(settingsButton.size()),0};
+        if(!m.touchDashboard)navigation=Hit{settingsX,0,static_cast<int>(settingsButton.size()),0};
         if(!m.touchDashboard)audioTestButton=Hit{testX,testY,static_cast<int>(testButton.size()),0};
 #else
         string settingsButton=" F9 Settings ";
@@ -846,7 +1042,6 @@ struct View {
             record=" Rec . ";dotIndex=5;
 #endif
             int rx=testX-static_cast<int>(record.size())-1;int ry=0;
-            if(m.touchDashboard){string source=m.replayInput?(portrait?" Input / IQ ":" Input / IQ REPLAY "):radio?(portrait?" Input / RTL ":" Input / RTL-SDR "):" Input / DEMO ";rx=8+static_cast<int>(source.size());}
             s.text(rx,ry,record,accent,background,true);
             bool on=m.editor && m.editor->setting==8?m.editor->pending=="On":m.value("Recording")=="On";
             s.put(rx+dotIndex,ry,".",on?0xe65d65:dim,background,true);
@@ -857,28 +1052,33 @@ struct View {
             string level=m.editor && m.editor->setting==6?m.editor->pending:m.value("Volume");
             bool muted=m.editor && m.editor->setting==7?m.editor->pending=="On":m.value("Mute")=="On";
             string label=" Volume "+level+"%"+(muted?" M":"")+" ";int vx=2;int vy=portrait?2:1;
-            s.text(vx,vy,label,dim,background,false);volumeButton=Hit{vx,vy,static_cast<int>(label.size()),6};
+            if(m.touchDashboard){
+                vx=(portrait?w-2:frameX)-static_cast<int>(label.size());
+                vy=portrait?rateRow+1:1;
+            }
+            s.text(vx,vy,label,dim,m.touchDashboard?0x0d1116:background,false);volumeButton=Hit{vx,vy,static_cast<int>(label.size()),6};
             if(m.editor && (m.editor->setting==6 || m.editor->setting==7)){cursorShown=true;cursorY=vy;cursorX=m.editor->setting==6?vx+8+static_cast<int>(m.editor->cursor):vx+1;}
         }
-        if(m.touchDashboard)beforeAudio=settingsX;
-        if(m.nativeInput) {
+        const bool siteActions=m.touchDashboard && !m.singleMode && m.page==3 && !m.settingsOpen && !m.infoKind && !m.profileSelectorOpen && !m.wizard.active;
+        auto receiverAction=[&](int bx,int by){
             string action=m.primaryAction();
-            string button=" Space "+action;button.resize(14,' ');
-            int bx=portrait?w-17:beforeAudio-static_cast<int>(button.size())-1;int by=portrait?1:0;
+            string button=" Enter "+action;button.resize(14,' ');
             bool enabled=action!="Wait" && !m.editor && !m.wizard.active;
             s.text(bx,by,button,enabled?accent:dim,background,true);
-            s.text(bx+1,by,"Space",enabled?gold:dim,background,true);
+            s.text(bx+1,by,"Enter",enabled?gold:dim,background,true);
             decoderButton=Hit{bx,by,static_cast<int>(button.size()),0};
-        }
+        };
+        if(m.nativeInput && !m.offline && !siteActions)
+            receiverAction(m.touchDashboard?2:(portrait?w-17:beforeAudio-15),m.touchDashboard?spectrumHeight-1:(portrait?1:0));
         double center=m.frequencyMHz();
-        double span=m.value("Sample rate")=="Auto"?1.536:stod(m.value("Sample rate"));
+        double span=m.value("Sample rate")=="Auto"?Model::defaultAutoMsps:stod(m.value("Sample rate"));
         if(radio && radio->frequencyMHz()>0) center=radio->frequencyMHz();
         if(radio && radio->spanMHz()>0) span=radio->spanMHz();
         if(radio && radio->fresh())spectrumScale.update(radio->spectrum,center,span);
         else spectrumScale.reset();
 #ifdef BSDR_ANDROID
         int receiverWidth=0;for(size_t index=0;index<4;++index)receiverWidth+=controlWidth(m,index);
-        int spectrumAxis=spectrumHeight-1-(receiverWidth<=w-5?1:2);
+        int spectrumAxis=spectrumHeight-1-(m.touchDashboard || receiverWidth<=w-5?1:2);
 #endif
         // Animate from real time; decoder events keep their separate 1.3s clock.
         double seconds=chrono::duration<double>(Clock::now().time_since_epoch()).count();
@@ -922,9 +1122,12 @@ struct View {
             for(int r=0;r<3;++r) s.put(x,4-r,blocks[clamp(n-r*8,0,8)],r==2?gold:accent);
         }
 #endif
+        const string autoRate=m.autoRateLabel();
+        const int rateWidth=autoRate.empty()?controlWidth(m,3)-(portrait?0:1):static_cast<int>(autoRate.size());
         if(radio || !m.audioTestStatus.empty()) {
             string message=!m.audioTestStatus.empty()?m.audioTestStatus:radio->message;
-            if(m.audioTestStatus.empty() && message=="Decoder stopped / Space Start")message="Decoder stopped / Space "+m.primaryAction();
+            if(m.offline && !m.demoActive && m.audioTestStatus.empty())message="Select a device in Input";
+            if(m.audioTestStatus.empty() && message=="Decoder stopped / Enter Start")message=m.touchDashboard?"Decoder stopped":"Decoder stopped / Enter "+m.primaryAction();
             if(radio && radio->fresh() && spectrumScale.ready && m.audioTestStatus.empty()) {
                 char scale[64];snprintf(scale,sizeof scale," / Auto %.0f..%.0f dB",spectrumScale.bottom,spectrumScale.top);
                 message+=scale;
@@ -932,7 +1135,9 @@ struct View {
             if(!m.audioTestStatus.empty()) {
                 // Keep the FPS label, frequency axis and receiver controls visible.
                 for(int row=1;row<=(m.touchDashboard?max(1,spectrumHeight-3):4) && !message.empty();++row) {
-                    size_t width=static_cast<size_t>(w-4)-(row==1?frameLabel.size():0);
+                    size_t width=static_cast<size_t>(w-4)-(row==(portrait?2:1)?frameLabel.size():0);
+                    if(m.touchDashboard && row==rateRow)width-=rateWidth;
+                    if(volumeButton && row==volumeButton->y)width-=volumeButton->w;
                     size_t count=min(width,message.size());
                     if(message.size()>width) {
                         auto space=message.rfind(' ',width);
@@ -946,7 +1151,9 @@ struct View {
                     s.text(2,row,line,gold);
                 }
             } else {
-                s.text(m.combinedListening&&!portrait?18:2,1,message.substr(0,static_cast<size_t>(max(1,portrait?w-21:w-(m.combinedListening?20:4)-static_cast<int>(frameLabel.size())))),(radio && radio->fresh())?accent:gold);
+                const int messageX=m.combinedListening && !m.touchDashboard && !portrait?18:2;
+                const int messageEnd=portrait?(m.touchDashboard?w-2:w-19):(m.touchDashboard && volumeButton?volumeButton->x:frameX);
+                s.text(messageX,1,message.substr(0,max(0,messageEnd-messageX)),(radio && radio->fresh())?accent:gold);
             }
         }
         int axisRow=5;
@@ -959,7 +1166,16 @@ struct View {
             int x=clamp(2+(w-12)*i/4,2,w-12); s.text(x,axisRow,text,dim);
         }
         int x=2;
-        if(m.combinedListening){
+        if(m.touchDashboard){
+            // The rate readout ends at the same right margin as the FPS label.
+            int rateX=w-2-rateWidth;
+            if(autoRate.empty())control(s,m,3,rateX,rateRow,w);
+            else {
+                s.text(rateX,rateRow,autoRate,dim,0x0d1116);
+                hits.push_back({rateX,rateRow,rateWidth,3});
+            }
+            control(s,m,0,x,spectrumHeight-1,w-1,11);
+        }else if(m.combinedListening){
             array<size_t,4> order=portrait?array<size_t,4>{0,3,2,1}:array<size_t,4>{0,1,2,3};
             array<int,4> widths;int total=0;for(size_t i=0;i<4;++i){widths[i]=controlWidth(m,order[i]);total+=widths[i];}
             auto place=[&](int first,int end,int row){int used=0;for(int i=first;i<end;++i)used+=widths[i];int gaps=max(0,w-5-used),prefix=0;
@@ -974,9 +1190,40 @@ struct View {
             control(s,m,i,top,spectrumHeight-2,w-2);
         }
         }
+#ifdef BSDR_ANDROID
+        if(m.touchDashboard && m.settingsOpen){
+            // Keep the spectrum and gear visible. Translate menu-local targets into screen rows.
+            profileShortcut.reset();decoderButton.reset();volumeButton.reset();hits.clear();
+            auto menu=renderSettings(m,w,h-play.y);
+            copy(menu.cells.begin(),menu.cells.end(),s.cells.begin()+play.y*w);
+            for(auto& hit:hits)hit.y+=play.y;
+            for(auto* button:{&navigation,&demoVisibility,&textSizeButton,&audioTestButton,&editField})
+                if(*button)(*button)->y+=play.y;
+            if(cursorShown)cursorY+=play.y;
+            return s;
+        }
+        if(m.singleMode){
+            // Panel 2 belongs to SingleTuner. Never leave hidden trunk controls active.
+            dashboardEvents={0,0};profileShortcut.reset();
+            for(int y=play.y;y<h;y++)s.fill(0,y,w,foreground,background);
+            return s;
+        }
+#endif
         if(displayPage==0) {
         int callRight=m.combinedListening&&!stackedListening?w/2-1:w;
-        if(m.touchDashboard){auto shown=[&](size_t index){return m.editor&&m.editor->setting==index?m.editor->pending:m.settings[index].value;};string filter=shown(4),sort=shown(5),hold=shown(9);if(filter.empty()&&(!m.editor||m.editor->setting!=4))filter="All";int cap=max(3,w-22-static_cast<int>(sort.size()+hold.size())-19);if(static_cast<int>(filter.size())>cap)filter=filter.substr(0,cap-1)+"~";int width=static_cast<int>(filter.size()+sort.size()+hold.size())+19;x=w-2-width;headerControl(s,m,4,x,calls.y,filter);headerControl(s,m,5,x,calls.y,sort);headerControl(s,m,9,x,calls.y,hold);}
+        if(m.touchDashboard){
+            auto shown=[&](size_t index){return m.editor&&m.editor->setting==index?m.editor->pending:m.settings[index].value;};
+            string filter=shown(4),sort=shown(5),hold=shown(9);
+            if(filter.empty()&&(!m.editor||m.editor->setting!=4))filter="All";
+            if(w<=56 && sort.size()>4)sort.resize(4);
+            // Reserve the longest choice so the controls stay under the finger.
+            const int holdX=w-9,sortX=holdX-(w<=56?10:15);
+            int desired=(w<=56?4:7)+max(3,int(filter.size())+int(m.headerEditing() && m.editor->setting==4));
+            filterStart=max(profileShortcut->x+profileShortcut->w+1,sortX-1-desired);
+            headerControl(s,m,4,filterStart,sortX-1,calls.y,filter);
+            headerControl(s,m,5,sortX,holdX-1,calls.y,sort);
+            headerControl(s,m,9,holdX,w-1,calls.y,hold);
+        }
         else{x=19;control(s,m,4,x,calls.y,callRight-2);control(s,m,5,x,calls.y,callRight-2);}
         x=2; for(size_t i=6;i<10;++i) if(!m.combinedListening || (i==9 && !m.touchDashboard))control(s,m,i,x,calls.y+calls.h-1,callRight-2);
         if(m.combinedListening && none_of(hits.begin(),hits.end(),[](const Hit& hit){return hit.setting==5;})) {int sx=19;control(s,m,5,sx,calls.y+calls.h-1,callRight-2);}
@@ -1001,9 +1248,10 @@ struct View {
         if(m.combinedListening){count=max(1,static_cast<int>((calls.h-3)/1.2)-1);callHeader=calls.y+1;callBottom=calls.y+calls.h-2;callEdge=callRight-1;callCount=min(count,static_cast<int>(rows.size()));}
 #endif
         int start=m.selected>=count?m.selected-count+1:0;
+        if(m.touchDashboard)start=m.callScroll=clamp(m.callScroll,0,max(0,static_cast<int>(rows.size())-count));
         for(int i=start;i<min(static_cast<int>(rows.size()),start+count);++i) {
             const auto& row=*rows[i]; int y=calls.y+2+i-start;
-            bool selected=i==m.selected;
+            bool selected=!m.touchDashboard && i==m.selected;
             int bg=selected?0x182e3b:background;
             s.fill(1,y,callRight-2,foreground,bg);
             if(selected) s.text(1,y,">",accent,bg,true);
@@ -1020,6 +1268,7 @@ struct View {
             else snprintf(text,sizeof(text),"%10.5f      %-6d   %s",center+row.offset,row.to,row.name.c_str());
             s.text(16,y,string(text).substr(0,static_cast<size_t>(w-18)),foreground,bg);
         }
+        if(m.touchDashboard)s.scrollArrows(callRight-1,calls.y+2,count,start,rows.size());
         if(rows.empty()) s.text(4,calls.y+3,m.nativeInput?"Waiting for decoded P25 calls":"No matching simulated entries",dim);
         if(radio && !m.nativeInput) s.text(4,calls.y+3,"Live spectrum only / decoder not connected",dim);
         string summary=to_string(rows.size())+" entries / simulated audio "+(m.value("Mute")=="On"?"muted":"only");
@@ -1036,15 +1285,15 @@ struct View {
         }
         if(m.page==2 || (m.combinedListening && displayPage==0)) {
             bool compact=m.combinedListening;int left=compact&&!stackedListening?w/2+2:3;
-            int audioX=compact?w-28:w-40,muteX=compact?w-16:w-27,buttonX=compact?w-8:w-13;
+            int audioX=compact?w-23:w-30,muteX=compact?w-11:w-14;
             if(compact&&!stackedListening){for(int y=aliasArea.y+1;y<aliasArea.y+aliasArea.h-1;++y)s.put(w/2,y,"│",border);s.text(w/2+2,aliasArea.y," Aliases ",accent,background,true);}
             if(stackedListening){for(int col=1;col<w-1;++col)s.put(col,aliasArea.y,"─",border);s.text(2,aliasArea.y," Aliases ",accent,background,true);}
             s.text(left,aliasArea.y+1,"TG / ALIAS",dim,background,true);
             s.text(audioX,aliasArea.y+1,compact?"AUDIO":"AUDIO STATUS",dim,background,true);
             s.text(muteX,aliasArea.y+1,compact?"MUTE":"MUTE STATUS",dim,background,true);
-            s.text(buttonX,aliasArea.y+1,"PLAY",dim,background,true);
             if(m.touchDashboard){aliasFontTop=aliasArea.y+1;aliasFontBottom=aliasArea.y+aliasArea.h-2;}
             int count=max(1,aliasArea.h-4);
+            if(m.touchDashboard){aliasLeft=left;aliasCount=min(count,static_cast<int>(m.aliases.size()));}
             m.aliasSelected=clamp(m.aliasSelected,0,max(0,static_cast<int>(m.aliases.size())-1));
             int start=max(0,m.aliasSelected-count+1),index=0;
             for(const auto& [id,alias]:m.aliases) {
@@ -1057,7 +1306,7 @@ struct View {
                     string label=(id?to_string(id)+" ":"*")+alias.name;
                     if(m.profile())for(const auto& entry:m.profile()->audience)if(entry.id==id && entry.encryption=="encrypted")label+=" [encrypted]";
                     s.text(left,y,label.substr(0,static_cast<size_t>(audioX-left-1)),foreground,bg);
-                    string audio=alias.listening?"Idle":"Muted";
+                    string audio=alias.listening?"Idle":"-";
                     auto policy=m.aliasPolicy.find(id);
                     bool waiting=m.nativeInput && m.decoderState=="Running" &&
                         (!m.policyAvailable || policy==m.aliasPolicy.end() || policy->second!=alias.listening);
@@ -1074,45 +1323,55 @@ struct View {
                         }
                     }
                     s.text(audioX,y,audio,audio=="Call"?accent:dim,bg,true);
-                    s.text(muteX,y,alias.listening?"Unmuted":"Muted",alias.listening?accent:gold,bg,true);
-                    string button=alias.listening?"[Stop]":"[Play]";
-                    s.text(buttonX,y,button,alias.listening?accent:gold,bg,true);
-                    aliasButtons.push_back(Hit{buttonX,y,6,static_cast<size_t>(index)});
+                    s.text(muteX,y,alias.listening?"[Unmuted]":"[Muted]",alias.listening?accent:gold,bg,true);
+                    aliasButtons.push_back(Hit{muteX,y,w-2-muteX,static_cast<size_t>(index)});
                 }
                 ++index;
             }
+            if(m.touchDashboard)s.scrollArrows(w-2,aliasArea.y+2,count,start,m.aliases.size());
             if(m.aliases.empty())s.text(left,aliasArea.y+3,compact?"No aliases / add in Settings":"No aliases. Add Talkgroup and Name in F9 Settings.",dim);
-            s.text(left,aliasArea.y+aliasArea.h-2,compact?"Tap Play/Stop / Up/Down selects":"F9: add decimal Talkgroup + Name / Enter: Play / Tab then Space: Start",dim);
+            s.text(left,aliasArea.y+aliasArea.h-2,compact?"Tap Muted or Unmuted to toggle":"F9: add decimal Talkgroup + Name / Enter: toggle mute / Tab then Enter: Start",dim);
         }
-        if(m.touchDashboard){
-            int left=stackedListening?3:w/2+2;dashboardEvents=eventArea;dashboardEventLeft=left;
-            m.eventScroll=clamp(m.eventScroll,0,max(0,static_cast<int>(simulation.events.size())-max(1,eventArea.h-2)));
-            for(int col=left-1;col<w-1;++col)s.put(col,eventArea.y,"─",border);
-            s.text(left,eventArea.y," Events ",accent,background,true);
-            for(int i=0;i<min(eventArea.h-2,static_cast<int>(simulation.events.size())-m.eventScroll);++i){const auto& event=simulation.events[i+m.eventScroll];s.text(left,eventArea.y+1+i,(event.time+" "+event.text).substr(0,max(0,w-left-2)),event.state==1?accent:dim);}
-            string label=" Profiles ";int bx=w-static_cast<int>(label.size())-2;s.text(bx,play.y+play.h-1,label,accent,background,true);profileShortcut=Hit{bx,play.y+play.h-1,static_cast<int>(label.size()),0};
-        }
-        Rect profileArea=profileMenu?panels[0]:play;bool compactMenu=profileMenu&&profileArea.h<9;
+        // Profile selection, site selection and Info share panel 2. Editing needs the keyboard below.
+        pickerBelow=profileMenu && !m.wizard.active;
+        Rect profileArea=profileMenu && !pickerBelow ? panels[0] : play;
+        bool compactMenu=profileMenu && profileArea.h<9;
         if(profileMenu){
-            for(int y=0;y<profileArea.h;++y)s.fill(0,y,w,foreground,background);
-            s.box(0,profileArea.h,true,"1 Profiles");aliasButtons.clear();canvasSpectrum.clear();spectrumTop=spectrumBottom=0;
-            hits.erase(remove_if(hits.begin(),hits.end(),[](const Hit& hit){return hit.setting<4;}),hits.end());navigation.reset();recordingButton.reset();volumeButton.reset();decoderButton.reset();audioTestButton.reset();
+            for(int y=profileArea.y;y<profileArea.y+profileArea.h;++y)s.fill(0,y,w,foreground,background);
+            s.box(profileArea.y,profileArea.h,true,pickerBelow?"2 Profiles":"1 Profiles");
+            aliasButtons.clear();
+            if(pickerBelow){
+                // Hide the dashboard's Canvas overlays and touch targets under the list.
+                callHeader=callBottom=callEdge=callCount=aliasFontTop=aliasFontBottom=0;
+                dashboardEvents={0,0};profileShortcut.reset();
+            }else{
+                canvasSpectrum.clear();spectrumTop=spectrumBottom=0;
+                navigation.reset();recordingButton.reset();volumeButton.reset();decoderButton.reset();audioTestButton.reset();
+            }
+            hits.erase(remove_if(hits.begin(),hits.end(),[&](const Hit& hit){
+                return hit.y>=profileArea.y && hit.y<profileArea.y+profileArea.h;
+            }),hits.end());
         }
         if(m.page==3 && m.profileSelectorOpen && !m.infoKind) {
             if(!compactMenu)s.text(3,profileArea.y+1,"MANUAL LISTENING PROFILES",accent,background,true);
-            if(!compactMenu)s.text(3,profileArea.y+2,"Arrows choose / Enter select / Esc back",dim);
+            if(!compactMenu)s.text(3,profileArea.y+2,pickerBelow?"Swipe to highlight, tap anywhere to select":"Tap a row to select",dim);
             auto choices=m.settings[14].choices;
+            if(m.demoVisible)choices.insert(choices.begin()+1,"Demo");
             for(const auto* action:{"+ New profile", "Add site to selected profile", "Talkgroups / choose what to hear", "Import legacy aliases into this system"})choices.push_back(action);
-            int first=compactMenu?1:3;int count=max(1,profileArea.h-first-1),start=max(0,m.profileSelectorIndex-count+1);
+            int first=compactMenu?1:3;int count=max(1,profileArea.h-first-(compactMenu?1:2)),start=max(0,m.profileSelectorIndex-count+1);
             for(int i=start;i<min(static_cast<int>(choices.size()),start+count);++i) {
                 int y=profileArea.y+first+i-start,bg=i==m.profileSelectorIndex?0x182e3b:background;
                 s.fill(1,y,w-2,foreground,bg);
                 if(i==m.profileSelectorIndex)s.text(1,y,">",accent,bg,true);
-                string line=choices[i]+(choices[i]==m.value("Profile")?"  [selected]":"");
-                for(const auto& p:m.profiles)if(p.name==choices[i])line+=" / "+p.system+" / "+p.category;
+                bool demo=m.demoVisible && i==1;
+                bool selected=demo?m.demoActive:!m.demoActive && choices[i]==m.value("Profile");
+                string line=choices[i]+(selected?"  [selected]":"");
+                if(demo)line+=" / simulated calls";
+                if(!demo)for(const auto& p:m.profiles)if(p.name==choices[i])line+=" / "+p.system+" / "+p.category;
                 s.text(3,y,line.substr(0,static_cast<size_t>(w-6)),foreground,bg);
-                profileChoiceRows.push_back(Hit{1,y,w-2,static_cast<size_t>(i)});
+                if(!pickerBelow)profileChoiceRows.push_back(Hit{1,y,w-2,static_cast<size_t>(i)});
             }
+            s.scrollArrows(w-2,profileArea.y+first,count,start,choices.size());
             if(!compactMenu)s.text(3,profileArea.y+profileArea.h-2,m.channelHint.substr(0,static_cast<size_t>(w-6)),dim);
         }
         if(m.page==3 && !m.profileSelectorOpen && !m.infoKind) {
@@ -1120,41 +1379,72 @@ struct View {
             int split=w/2;
             const auto* profile=m.profile();
             if(compactMenu){
-                if(profile){const auto& sites=m.sites();m.siteSelected=clamp(m.siteSelected,0,static_cast<int>(sites.size())-1);int count=max(1,profileArea.h-3),start=max(0,m.siteSelected-count+1);for(int i=start;i<min(static_cast<int>(sites.size()),start+count);++i){int row=profileArea.y+2+i-start;int bg=i==m.siteSelected?0x182e3b:background;s.text(3,row,(i==m.siteSelected?"> ":"  ")+sites[i].name.substr(0,max(1,split-7)),foreground,bg);siteRows.push_back(Hit{1,row,split-2,static_cast<size_t>(i)});}s.text(split,profileArea.y+2,"Control: "+(m.chosenControl().empty()?string("not chosen"):m.chosenControl()),accent);const auto* site=m.selectedSite();if(site&&!site->controls.empty())s.text(split,profileArea.y+3,("Candidates: "+site->controls[0]).substr(0,w-split-2),dim);}
+                if(profile){const auto& sites=m.sites();const int selected=clamp(m.highlightedSite(),0,static_cast<int>(sites.size())-1);int count=max(1,profileArea.h-3),start=max(0,selected-count+1);s.scrollArrows(split-1,profileArea.y+2,count,start,sites.size());for(int i=start;i<min(static_cast<int>(sites.size()),start+count);++i){int row=profileArea.y+2+i-start;int bg=i==selected?0x182e3b:background;s.text(3,row,(i==selected?"> ":"  ")+sites[i].name.substr(0,max(1,split-7)),foreground,bg);siteRows.push_back(Hit{1,row,split-2,static_cast<size_t>(i)});}s.text(split,profileArea.y+2,"Control: "+(m.controlFor(*profile,sites[selected]).empty()?string("not chosen"):m.controlFor(*profile,sites[selected])),accent);const auto* site=&sites[selected];if(site&&!site->controls.empty())s.text(split,profileArea.y+3,("Candidates: "+site->controls[0]).substr(0,w-split-2),dim);}
                 else{s.text(3,profileArea.y+2,"Profiles > + New profile to begin",accent);s.text(3,profileArea.y+3,"Controls in MHz / talkgroups as decimal IDs",dim);}
             }else if(profile) {
                 string metadata="System: "+profile->system+" / "+profile->category+" / P25";
                 s.text(3,profileArea.y+2,metadata.substr(0,static_cast<size_t>(w-6)),dim);
                 s.text(3,profileArea.y+3,"SITES BY NAME",dim,background,true);
-                s.text(split,profileArea.y+3,"CONTROL / MHz",dim,background,true);
-                const auto& sites=m.sites();m.siteSelected=clamp(m.siteSelected,0,static_cast<int>(sites.size())-1);
-                int count=max(1,profileArea.h-6),start=max(0,m.siteSelected-count+1);
-                for(int i=start;i<min(static_cast<int>(sites.size()),start+count);++i) {
-                    int y=profileArea.y+4+i-start;int bg=i==m.siteSelected?0x182e3b:background;
-                    s.fill(1,y,split-2,foreground,bg);
-                    if(i==m.siteSelected)s.text(1,y,">",accent,bg,true);
-                    s.text(3,y,sites[i].name.substr(0,static_cast<size_t>(split-5)),foreground,bg);
-                    siteRows.push_back(Hit{1,y,split-2,static_cast<size_t>(i)});
-                }
-                const auto& site=sites[m.siteSelected];
+                const auto& sites=m.sites();
+                const int selected=clamp(m.highlightedSite(),0,static_cast<int>(sites.size())-1);
+                const auto& site=sites[selected];
                 vector<pair<string,int>> details={
-                    {"Control: "+(m.chosenControl().empty()?string("not chosen"):m.chosenControl()),accent},
+                    {"Control: "+(m.controlFor(*profile,sites[selected]).empty()?string("not chosen"):m.controlFor(*profile,sites[selected])),accent},
                     {m.receptionStatus.empty()?"Not verified on air":m.receptionStatus,dim},
                     {"Control candidates:",foreground}
                 };
-                for(size_t i=0;i<site.controls.size();i+=2)
-                    details.push_back({site.controls[i]+(i+1<site.controls.size()?"  "+site.controls[i+1]:""),accent});
+                const int detailX=portrait?3:split;
+                const int width=w-detailX-2;
+                string candidates;
+                for(const auto& frequency:site.controls){
+                    if(!candidates.empty() && (int(candidates.size()+2+frequency.size())>width ||
+                        (!portrait && candidates.find("  ")!=string::npos))){
+                        details.push_back({candidates,accent});
+                        candidates.clear();
+                    }
+                    if(!candidates.empty())candidates+="  ";
+                    candidates+=frequency;
+                }
+                if(!candidates.empty())details.push_back({candidates,accent});
                 if(!site.lastHeard.empty())details.push_back({"Last verified: "+site.lastHeard,gold});
                 details.push_back({"Calibration: "+to_string(m.calibrationSeconds())+"s / candidate",dim});
                 int enabled=0;for(const auto& [id,a]:m.aliases)if(a.listening)++enabled;
                 details.push_back({enabled?to_string(enabled)+" listening choices enabled":"Next: e > Talkgroups > enable listening",enabled?accent:gold});
                 if(m.multiMode)details.push_back({"Multi: 2 voices within +/-660 kHz",gold});
 
-                int y=profileArea.y+4;
-                for(const auto& [line,color]:details) {
-                    if(y>=profileArea.y+profileArea.h-2)break;
-                    string rest=line;int width=w-split-2;
-                    while(!rest.empty() && y<profileArea.y+profileArea.h-2){size_t n=min(rest.size(),static_cast<size_t>(width));if(n<rest.size()){auto space=rest.rfind(' ',n);if(space!=string::npos && space>0)n=space;}s.text(split,y++,rest.substr(0,n),color);rest.erase(0,n);while(!rest.empty()&&rest[0]==' ')rest.erase(0,1);}
+                // Reserve the wrapped detail rows before sizing the portrait site list.
+                vector<pair<string,int>> lines;
+                for(const auto& [line,color]:details){
+                    string rest=line;
+                    while(!rest.empty()){
+                        size_t n=min(rest.size(),size_t(width));
+                        if(n<rest.size()){
+                            auto space=rest.rfind(' ',n);
+                            if(space!=string::npos && space>0)n=space;
+                        }
+                        lines.push_back({rest.substr(0,n),color});
+                        rest.erase(0,n);
+                        while(!rest.empty() && rest.front()==' ')rest.erase(0,1);
+                    }
+                }
+                const int first=profileArea.y+4,end=profileArea.y+profileArea.h-2;
+                const int edge=portrait?w-1:split;
+                const int count=max(1,end-first-(portrait?int(lines.size())+2:0));
+                const int start=max(0,selected-count+1);
+                const int visible=min(int(sites.size())-start,count);
+                for(int i=0;i<visible;++i){
+                    int y=first+i,index=start+i,bg=index==selected?0x182e3b:background;
+                    s.fill(1,y,edge-2,foreground,bg);
+                    if(index==selected)s.text(1,y,">",accent,bg,true);
+                    s.text(3,y,sites[index].name.substr(0,edge-5),foreground,bg);
+                    siteRows.push_back(Hit{1,y,edge-2,static_cast<size_t>(index)});
+                }
+                s.scrollArrows(edge-1,first,count,start,sites.size());
+                int y=portrait?first+visible+1:first-1;
+                s.text(detailX,y++,"CONTROL / MHz",dim,background,true);
+                for(const auto& [line,color]:lines){
+                    if(y>=end)break;
+                    s.text(detailX,y++,line,color);
                 }
             } else {
                 s.text(3,profileArea.y+3,"Select a manual listening profile.",foreground);
@@ -1184,16 +1474,24 @@ struct View {
                 int color=heading?accent:line.find("[Encrypted]")!=string::npos || line.find("[Partial encryption]")!=string::npos?gold:foreground;
                 s.text(3,profileArea.y+1+i,line,color,background,heading);
             }
+            s.scrollArrows(w-2,profileArea.y+1,count,m.infoScroll,wrapped.size());
             s.text(3,profileArea.y+profileArea.h-1," Lines "+to_string(m.infoScroll+1)+"-"+to_string(min(static_cast<int>(wrapped.size()),m.infoScroll+count))+"/"+to_string(wrapped.size())+" ",dim);
         }
         if(m.page==3) {
-            if(m.combinedListening && !m.profileSelectorOpen && !m.infoKind && !m.wizard.active){string edit=" Edit ";s.text(18,profileArea.y,edit,accent,background,true);systemEditButton=Hit{18,profileArea.y,static_cast<int>(edit.size()),0};}
-            string button=m.infoKind?" Esc Back ":" ? Info ";int bx=w-static_cast<int>(button.size())-2;
+            int gap=w<=56?0:1;
+            string button=m.infoKind?" Esc Back ":" ? Info ";int bx=w-static_cast<int>(button.size())-1-gap;
+            int left=bx;
+            if(m.combinedListening && !m.profileSelectorOpen && !m.infoKind && !m.wizard.active){
+                string edit=" Edit ";left-=static_cast<int>(edit.size())+gap;
+                s.text(left,profileArea.y,edit,accent,background,true);
+                systemEditButton=Hit{left,profileArea.y,static_cast<int>(edit.size()),0};
+            }
             s.text(bx,profileArea.y,button,accent,background,true);
             if(!m.infoKind)s.put(bx+1,profileArea.y,"?",gold,background,true,true);
             infoButton=Hit{bx,profileArea.y,static_cast<int>(button.size()),0};
-            if(m.nativeInput && !m.infoKind && !m.profileSelectorOpen) {
-                string label=" Recalibrate ";int rx=bx-static_cast<int>(label.size())-1;
+            if(m.nativeInput && !m.offline && !m.infoKind && !m.profileSelectorOpen) {
+                string label=" Recalibrate ";int rx=left-static_cast<int>(label.size())-gap;
+                if(siteActions)receiverAction(rx-14-gap,profileArea.y);
                 bool available=m.profile() && !m.recalibrationPending && m.decoderState!="Calibrating";
                 s.text(rx,profileArea.y,label,available?accent:dim,background,true);
                 s.put(rx+3,profileArea.y,"c",available?gold:dim,background,true,true);
@@ -1210,29 +1508,31 @@ struct View {
             if(z.selectingSite) {
                 if(!compactMenu)s.text(3,profileArea.y+1,"SYSTEM EDIT / SITE SETUP",accent,background,true);
                 if(!compactMenu)s.text(3,profileArea.y+2,z.draft.system+" / "+z.draft.name,foreground);
-                int first=compactMenu?1:3;int count=max(1,profileArea.h-first-1),start=max(0,z.selectedSite-count+1);
+                int first=compactMenu?1:3;int count=max(1,profileArea.h-first-(compactMenu?1:2)),start=max(0,z.selectedSite-count+1);
                 for(int i=start;i<=static_cast<int>(z.draft.sites.size()) && i<start+count;++i) {
                     int y=profileArea.y+first+i-start;bool selected=i==z.selectedSite;
                     string label=i==static_cast<int>(z.draft.sites.size())?"+ Add site":z.draft.sites[i].name;
                     s.text(3,y,(selected?"> ":"  ")+label,selected?gold:foreground,background,selected);
                     wizardSiteRows.push_back(Hit{1,y,w-2,static_cast<size_t>(i)});
                 }
+                s.scrollArrows(w-2,profileArea.y+first,count,start,z.draft.sites.size()+1);
                 if(!compactMenu)s.text(3,profileArea.y+profileArea.h-2,"Up/Down choose site / Enter edit / Esc cancel",dim);
             } else {
             if(!compactMenu)s.text(3,profileArea.y+1,"PROFILE SETUP / "+to_string(z.field+1)+" of 7",accent,background,true);
             s.text(3,profileArea.y+(compactMenu?1:2),ProfileWizard::labels[z.field],foreground);
             auto value=z.values[z.field];if(value.size()>static_cast<size_t>(w-8))value=value.substr(value.size()-(w-8));
-            s.text(3,profileArea.y+(compactMenu?2:4),"> "+value,gold);
-            if(z.error.empty())s.text(3,profileArea.y+(compactMenu?3:6),z.field==3?"Range 24-1766 MHz / Example: 854.5625, 854.0125":z.field==6?"Blank = any P25 site / Example: BEE00/3AA/1/7":"Type to replace / Bksp edits / Prev goes back",dim);
+            editField=Hit{3,profileArea.y+(compactMenu?2:4),w-6,0};
+            s.text(3,editField->y,"> "+value,gold);
+            if(m.wizardPaused)s.text(3,editField->y+1,"Tap the field to resume",accent);
+            if(z.error.empty() && !m.wizardPaused)s.text(3,profileArea.y+(compactMenu?3:6),z.field==3?"Range 24-1766 MHz / Example: 854.5625, 854.0125":z.field==6?"Blank = any P25 site / Example: BEE00/3AA/1/7":"Type to replace / Bksp edits / Prev goes back",dim);
             if(!compactMenu || !z.error.empty())s.text(3,profileArea.y+profileArea.h-2,(z.error.empty()?"Enter next/save / Esc cancels without saving":z.error).substr(0,w-6),z.error.empty()?dim:gold);
             }
         }
         if(!m.touchDashboard)s.text(w-12,profileArea.y+profileArea.h-1," < "+to_string(m.pagePosition()+1)+"/"+to_string(m.visiblePageOrder().size())+" > ",accent);
-        if(profileMenu && !m.wizard.active){string close=" Close ";int bx=w-10,by=profileArea.y+profileArea.h-1;s.text(bx,by,close,accent,background,true);profileClose=Hit{bx,by,static_cast<int>(close.size()),0};}
-        string help=m.page==3?"Arrows site/page  Space "+m.primaryAction()+"  c Recalibrate  ? Info  e Profile  \\ System Edit":m.page==2?"Up/Down select  Enter/Space Play/Stop  Left/Right page  q quit":"Left/Right page  Tab panel  e Profiles  q quit";
-        if(m.infoKind)help="Up/Down scroll  Home/End  Enter/Space "+string(m.infoKind==1?"Site Info":"Profile Info")+"  Esc back  q quit";
-        else if(m.profileSelectorOpen)help="Up/Down choose  Enter select  Space "+m.primaryAction()+"  ? Info  Esc back  q quit";
-        if(!m.settingsOpen && !m.infoKind && !m.profileSelectorOpen && m.focus==0)help="Up/Down Volume +/-5%  Tab lower panel  Space "+m.primaryAction()+"  Left/Right page  q quit";
+        string help=m.page==3?"Arrows site/page  Enter "+m.primaryAction()+"  c Recalibrate  ? Info  e Profile  \\ System Edit":m.page==2?"Up/Down select  Enter toggle mute  Left/Right page  q quit":"Left/Right page  Tab panel  e Profiles  q quit";
+        if(m.infoKind)help="Up/Down scroll  Home/End  Enter "+string(m.infoKind==1?"Site Info":"Profile Info")+"  Esc back  q quit";
+        else if(m.profileSelectorOpen)help="Up/Down choose  Enter select  ? Info  Esc back";
+        if(!m.settingsOpen && !m.infoKind && !m.profileSelectorOpen && m.focus==0)help="Up/Down Volume +/-5%  Tab lower panel  Enter "+m.primaryAction()+"  Left/Right page  q quit";
         if(m.wizard.active)help=m.wizard.selectingSite?"Up/Down choose site  Enter edit  Esc cancel":"Enter next/save  Up previous field  Shift+Tab back  Esc cancel";
         if(m.combinedListening && !m.editor && !m.settingsOpen && !m.wizard.active && !m.infoKind && !m.profileSelectorOpen)help="Graph swipe: Volume / Tap Volume: Mute / Settings swipe: Up + Down - / Lower swipe: Pages";
         if(m.editor) {
@@ -1263,12 +1563,17 @@ struct View {
             audioAccessCancel=Hit{3,row,8,0};audioAccessApply=Hit{15,row,static_cast<int>(action.size()),0};
             help="Arrows/Tab choose  Enter confirm  Esc cancel  q quit";
         }
-        s.text(1,h-1,help.substr(0,static_cast<size_t>(w-2)),m.editor?gold:dim);
-        if(m.touchDashboard && m.settingsOpen){
-            hits.clear();aliasButtons.clear();profileChoiceRows.clear();siteRows.clear();profileShortcut.reset();profileClose.reset();systemEditButton.reset();infoButton.reset();recalibrateButton.reset();navigation.reset();recordingButton.reset();volumeButton.reset();decoderButton.reset();audioTestButton.reset();
-            auto menu=renderSettings(m,w,panels[0].h);for(int row=0;row<menu.height;++row)for(int col=0;col<w;++col)s.cells[row*w+col]=menu.cells[row*w+col];canvasSpectrum.clear();spectrumTop=spectrumBottom=0;
-        }
-        if(m.touchDashboard && !m.settingsOpen && !profileMenu && m.editor && m.editor->setting>=4){
+        if(showEvents){
+            const auto& area=dashboardEvents;
+            m.eventScroll=clamp(m.eventScroll,0,max(0,static_cast<int>(simulation.events.size())-area.h));
+            if(m.eventsExpanded)s.scrollArrows(w-1,area.y,area.h,m.eventScroll,simulation.events.size());
+            s.text(1,area.y,m.eventsExpanded?"[-] Events":"[+] Events",accent,background,true);
+            for(int i=0;i<area.h && i+m.eventScroll<static_cast<int>(simulation.events.size());++i){
+                const auto& event=simulation.events[i+m.eventScroll];
+                s.text(13,area.y+i,(event.time+" "+event.text).substr(0,w-14),event.state==1?accent:dim);
+            }
+        }else s.text(1,h-1,help.substr(0,static_cast<size_t>(w-2)),m.editor?gold:dim);
+        if(m.touchDashboard && !m.settingsOpen && !profileMenu && m.editor && !m.headerEditing() && m.editor->setting>=4){
             int index=m.editor->setting;for(int row=0;row<panels[0].h;++row)s.fill(0,row,w,foreground,background);s.box(0,panels[0].h,true,"1 "+m.settings[index].name);int x=2;control(s,m,index,x,1,w-2);s.text(3,panels[0].h-1,"Enter set / Esc cancel",dim);canvasSpectrum.clear();spectrumTop=spectrumBottom=0;navigation.reset();recordingButton.reset();volumeButton.reset();decoderButton.reset();audioTestButton.reset();
         }
         return s;
@@ -1276,12 +1581,17 @@ struct View {
     void output(const Surface& surface,int profileMode=-2) {
         auto lines=surface.encoded(); string out="\033[?25l";
 #ifdef BSDR_ANDROID
+        out+="\033]777;busy;"+string(playbackBusy?"1":"0")+"\007";
+        out+="\033]777;textlock;"+string(textSizeLocked?"1":"0")+"\007";
         out+="\033]777;recording;"+string(recordingOn?"1":"0")+"\007";
-        out+="\033]777;aliases;"+to_string(aliasFontTop)+";"+to_string(aliasFontBottom)+"\007";
-        out+="\033]777;calls;"+to_string(surface.width)+";"+to_string(surface.height)+";"+to_string(callHeader)+";"+to_string(callBottom)+";"+to_string(callEdge)+";"+to_string(callCount)+"\007";
+        out+="\033]777;aliases;"+to_string(aliasFontTop)+";"+to_string(aliasFontBottom)+";"+to_string(aliasLeft)+";"+to_string(aliasCount)+";"+to_string(surface.width)+";"+to_string(surface.height)+"\007";
+        out+="\033]777;calls;"+to_string(surface.width)+";"+to_string(surface.height)+";"+to_string(callHeader)+";"+to_string(callBottom)+";"+to_string(callEdge)+";"+to_string(callCount)+";"+to_string(filterStart)+"\007";
         out+="\033]777;layout;"+to_string(surface.width)+";"+to_string(surface.height)+";"+to_string(panels[0].h)+";"+to_string(panels[1].y)+"\007";
         out+="\033]777;spectrum;"+to_string(surface.width)+";"+to_string(surface.height)+";"+to_string(spectrumTop)+";"+to_string(spectrumBottom)+";"+canvasSpectrum+"\007";
-        if(profileMode!=previousProfileMode){out+="\033]777;profile;"+to_string(profileMode)+";1\007";previousProfileMode=profileMode;}
+        if(profileMode!=previousProfileMode || pickerBelow!=previousPickerBelow){
+            out+="\033]777;profile;"+to_string(profileMode)+(pickerBelow?";0\007":";1\007");
+            previousProfileMode=profileMode;previousPickerBelow=pickerBelow;
+        }
 #else
         (void)profileMode;
 #endif
@@ -1336,6 +1646,8 @@ static string nextKey(string& buffer,bool expireEscape=false) {
             if(sequence=="\033[95~")return "record-toggle";
             if(sequence=="\033[93;1~")return "panel-expand:1";
             if(sequence=="\033[93;0~")return "panel-expand:0";
+            int hz=0,tuneUsed=0;
+            if(sscanf(sequence.c_str(),"\033[96;%d~%n",&hz,&tuneUsed)==1 && tuneUsed==int(sequence.size()) && hz>=24000000 && hz<=1766000000)return "tune:"+to_string(hz);
             int level=0,levelUsed=0;
             if(sscanf(sequence.c_str(),"\033[92;%d~%n",&level,&levelUsed)==1 && levelUsed==static_cast<int>(sequence.size()) && level>=0 && level<=100)return "volume-set:"+to_string(level);
             if(sequence=="\033[98C")return "volume-up";
@@ -1365,6 +1677,14 @@ static string nextKey(string& buffer,bool expireEscape=false) {
 }
 
 static void selfTest() {
+    for(int first:{0,1,2}){
+        Surface list(8,4);
+        list.scrollArrows(6,1,2,first,4);
+        assert((list.cells[14].text=="▲")== (first>0));
+        assert((list.cells[22].text=="▼")== (first<2));
+        list.scrollArrows(5,1,2,0,2);
+        assert(list.cells[13].text!="▲" && list.cells[21].text!="▼");
+    }
     IQSpectrum quiet;quiet.db.assign(1024,-35);quiet.frames=1;
     for(size_t i=500;i<510;++i)quiet.db[i]=-10;
     quiet.db[0]=50; // A single spur must not consume the display's range.
@@ -1387,6 +1707,15 @@ static void selfTest() {
     assert(rateModel.detectedSampleRate=="2.048" && !rateModel.begin(3));
     rateInput.available=false;rateView.render(rateModel,rateSimulation,100,24,&rateInput);
     assert(rateModel.detectedSampleRate=="...");
+#ifdef BSDR_ANDROID
+    rateModel.enableTouchLayout();
+    assert(rateModel.autoRateLabel()==" Sample rate: 1.536 Msps (auto) ");
+    rateInput.available=true;
+    rateView.render(rateModel,rateSimulation,56,59,&rateInput);
+    assert(rateModel.autoRateLabel()==" Sample rate: 2.048 Msps (auto) ");
+    rateModel.settings[3].value="1.024";
+    assert(rateModel.autoRateLabel().empty());
+#endif
     vector<ControlScore> scores={{"851.0"},{"852.0"},{"853.0"}};
     scores[0].anchor=100;scores[0].observe(99,100,0,101);assert(!scores[0].valid());
     scores[0].observe(101,3,1,102);scores[0].observe(101,3,1,102);assert(scores[0].observations==1);
@@ -1427,6 +1756,52 @@ static void selfTest() {
 #endif
     {
         Model touch;touch.enableTouchLayout();
+#ifdef BSDR_ANDROID
+        assert(!touch.begin(0) && !touch.key("f") && !touch.editor);
+        Model picker;
+        picker.enableTouchLayout();picker.offline=true;picker.demoVisible=true;
+        picker.settings[14].choices.push_back("Radio profile");
+        assert(picker.begin(14) && picker.key("down") && picker.demoHighlighted());
+        assert(picker.key("enter") && picker.demoRequested && picker.value("Profile")=="None");
+        picker.demoRequested=false;
+        assert(picker.begin(14) && picker.key("down") && picker.key("down"));
+        assert(picker.key("enter") && picker.value("Profile")=="Radio profile");
+        picker.demoVisible=false;
+        assert(picker.begin(14) && picker.profileSelectorIndex==1 && !picker.demoHighlighted());
+        assert(!picker.activatePrimary() && !picker.decoderToggleRequested);
+        Model confirm;confirm.enableTouchLayout();confirm.nativeInput=true;
+        confirm.page=3;assert(confirm.key("enter") && confirm.decoderToggleRequested && !confirm.profileLoadRequested);
+        confirm.decoderToggleRequested=false;confirm.decoderState="Running";confirm.page=0;
+        assert(confirm.key("enter") && confirm.decoderToggleRequested);
+        confirm.decoderToggleRequested=false;confirm.decoderState="Calibrating";
+        assert(confirm.key("enter") && confirm.decoderToggleRequested);
+        View dashboard;Simulation demo;
+        for(int width:{56,96}){
+            for(const string state:{"Stopped","Running","Calibrating","Stopping"}){
+                confirm.decoderState=state;
+                auto screen=dashboard.render(confirm,demo,width,width==56?59:21);
+                int row=dashboard.panels[0].h-1;
+                assert(dashboard.decoderButton && dashboard.decoderButton->y==row);
+                const auto& hit=*dashboard.decoderButton;
+                string line;
+                for(int col=0;col<width;++col){
+                    const auto& cell=screen.cells[row*width+col].text;
+                    line+=cell.size()==1?cell:" ";
+                }
+                assert(line.find(" Enter "+confirm.primaryAction())==size_t(hit.x));
+                assert(line.find("Freq")!=string::npos && line.find("Freq")>=size_t(hit.x+hit.w));
+                assert(screen.cells[row*width+width-5].text=="⚙");
+            }
+        }
+        dashboard.render(touch,demo,56,59);
+        assert(none_of(dashboard.hits.begin(),dashboard.hits.end(),[](const Hit& h){return h.setting==0;}));
+        assert(touch.begin(14));dashboard.render(touch,demo,56,59);
+        assert(dashboard.pickerBelow && dashboard.profileChoiceRows.empty());
+        touch.key("enter");dashboard.render(touch,demo,56,59);
+        assert(dashboard.pickerBelow && !touch.profileSelectorOpen);
+        assert(touch.key("escape") && touch.profileSelectorOpen);
+        assert(touch.key("escape") && !touch.profileSelectorOpen && touch.page==0);
+#endif
         assert(touch.adjustedValue(0,2)=="853.52500" && touch.adjustedValue(1,2)=="30.0" && touch.adjustedValue(2,-2)=="-47");
         assert(touch.adjustedValue(3,1)=="1.024" && touch.adjustedValue(3,2)=="1.536");
         assert(bsdrSampleRateHz("Auto")==0 && bsdrSampleRateHz("2.048")==2048000);
@@ -1434,6 +1809,8 @@ static void selfTest() {
         touch.decoderState="Running";assert(touch.disabled(3) && !touch.begin(3));touch.decoderState="Stopped";
         assert(touch.key("volume-up") && touch.volumeDelta==5);assert(touch.begin(1));assert(!touch.key("volume-up") && touch.volumeDelta==5);touch.key("escape");
 #ifdef BSDR_ANDROID
+        string tune="\033[96;162550000~";assert(nextKey(tune)=="tune:162550000");
+        string invalidTune="\033[96;100~";assert(nextKey(invalidTune)=="ignored");
         string gesture="\033[91;3;-1~";assert(nextKey(gesture)=="adjust3:-1");gesture="\033[91;3;9~";assert(nextKey(gesture)=="ignored");gesture="\033[98C";assert(nextKey(gesture)=="volume-up");
 #endif
     }
@@ -1486,7 +1863,7 @@ static void selfTest() {
         for(int width:{80,110,180}) {
             auto surface=view.render(combined,simulation,width,23);
             assert(view.recordingButton && view.audioTestButton && view.recordingButton->x+view.recordingButton->w<view.audioTestButton->x);
-            assert(view.aliasButtons.size()==1 && view.aliasButtons[0].x>width/2);
+            assert(view.aliasButtons.size()==1 && view.aliasButtons[0].x==width-11 && view.aliasButtons[0].w==9);
             assert(none_of(view.hits.begin(),view.hits.end(),[](const Hit& h){return h.setting==8;}));
             vector<Hit> receiver;for(const auto& hit:view.hits)if(hit.setting<4)receiver.push_back(hit);
             assert(receiver.size()==4);
@@ -1569,6 +1946,27 @@ static void selfTest() {
     manualProfile.sites.push_back({"Site",{"851.0","852.0"},"","851.0"});
     manualModel.profiles.push_back(manualProfile);manualModel.settings[14].value="Test";
     assert(manualModel.calibrationSeconds()==5);
+#ifdef BSDR_ANDROID
+        { Model live=manualModel;live.enableTouchLayout();live.nativeInput=true;live.page=3;live.focus=1;
+        live.profiles[0].sites.push_back({"Second",{"853.0"},"","853.0"});
+        View view;Simulation sim;
+        for(int width:{56,96}){
+            view.render(live,sim,width,width==56?59:21);
+            assert(view.decoderButton && view.recalibrateButton && view.systemEditButton && view.infoButton);
+            assert(view.decoderButton->y==view.recalibrateButton->y && view.decoderButton->x>=14);
+            assert(view.decoderButton->x+14<=view.recalibrateButton->x && view.recalibrateButton->x+13<=view.systemEditButton->x && view.systemEditButton->x+6<=view.infoButton->x);
+        }
+        live.tapSite(0);assert(live.page==0 && live.siteStartPending && !live.stopForSelection);
+        live.siteStartPending=false;live.decoderState="Running";
+        live.page=3;live.tapSite(0);assert(live.page==0 && !live.stopForSelection && !live.siteStartPending);
+        live.page=3;
+        live.key("down");assert(live.siteSelected==0 && live.highlightedSite()==1);
+        live.tapSite(1);assert(live.page==0 && live.stopForSelection && live.siteStartPending && live.value("Frequency")=="853.0");
+        live.siteStartPending=live.stopForSelection=false;
+        live.settings[14].choices={"None","Test","Other"};live.demoVisible=false;
+        live.begin(14);live.profileSelectorIndex=1;assert(live.selectProfileChoice() && !live.profileSelectionChanged && live.siteSelected==1);
+        live.begin(14);live.profileSelectorIndex=2;assert(live.selectProfileChoice() && live.profileSelectionChanged && live.siteSelected==0); }
+#endif
     auto manualKey=controlChoiceKey(manualProfile,manualProfile.sites[0]);
     manualModel.controlChoices[manualKey]="852.0";
     assert(manualModel.chosenControl()=="851.0");
@@ -1617,8 +2015,9 @@ int main(int argc,char** argv) {
 #endif
 #endif
     bool multi=false;std::string multiIq;
-    int fps=30,p25Phase=0;
-    bool compactReceiverControls=false,recordingOn=false;
+    bool offline=false;
+    int fps=30,p25Phase=0,singleMode=0,singleHz=0;
+    auto mhz=[](int hz){char text[20];snprintf(text,sizeof text,"%.6f",hz/1e6);return string(text);};
     bool live=false,decode=false,trunk=true,replay=false,loop=false;
     string input,groups,aliasFile,p25System,profileFile;
     string device="0";
@@ -1629,6 +2028,14 @@ int main(int argc,char** argv) {
         if(arg=="--multi-iq" && i+1<argc){multiIq=argv[++i];multi=decode=live=true;continue;}
         if(arg=="--decode") {live=true;decode=true;continue;}
         if(arg=="--demo") {live=false;decode=false;continue;}
+#ifdef BSDR_ANDROID
+        if(arg=="--offline"){offline=true;continue;}
+        if(arg=="--single" && i+2<argc){
+            singleMode=atoi(argv[++i]);singleHz=atoi(argv[++i]);
+            if(singleMode<1 || singleMode>3 || singleHz<24000000 || singleHz>1766000000)return 2;
+            trunk=false;continue;
+        }
+#endif
         if(arg=="--conventional") {trunk=false;continue;}
         if(arg=="--replay" && i+1<argc) {input=argv[++i];decode=live=replay=true;trunk=false;continue;}
         if(arg=="--loop") {loop=true;continue;}
@@ -1660,7 +2067,7 @@ int main(int argc,char** argv) {
         if(arg=="--self-test") { selfTest(); return 0; }
         if(arg=="--help" || arg=="--version") {
             cout<<"BSDR beta 0.2 - terminal SDR receiver\n"
-                <<"--decode: native P25, initially stopped; Space starts/stops; --conventional: fixed channel\n"
+                <<"--decode: native P25, initially stopped; Enter starts/stops; --conventional: fixed channel\n"
                 <<"--multi: experimental control + two parallel voice VFOs, stereo within capture bandwidth\n"
                 <<"--demo: simulated UI; --input FILE: audio replay; --replay IQ_JSON [--loop]\n"
                 <<"--p25-system HEX11: optional manual WACN+SYSID+NAC for direct Phase 2 input\n"
@@ -1669,7 +2076,7 @@ int main(int argc,char** argv) {
                 <<"--groups CSV: native talkgroup policy; --aliases TSV: BSDR talkgroup names\n"
                 <<"--fps N: spectrum refresh target, 1-60 (default 30)\n"
                 <<"--rtl: spectrum-only capture; --device INDEX (native) or INDEX_OR_SERIAL (--rtl)\n"
-                <<"F9: full-screen Settings; F10: Audio Test; Space: select/start/stop; Esc: cancel edit or return\n"
+                <<"F9: full-screen Settings; F10: Audio Test; Enter: select/start/stop; Esc: cancel edit or return\n"
                 <<"Tab/Shift+Tab or 1/2: panel; Left/Right: page; highlighted letter: edit\n"
                 <<"Enter: apply; Esc: cancel; arrows: cursor/choice/row; q: quit\n"
                 <<"Live mode requires receiver hardware or a replay file.\n";
@@ -1683,11 +2090,11 @@ int main(int argc,char** argv) {
     try {
         Model model;
 #ifdef BSDR_ANDROID
-        model.enableTouchLayout();
+        model.enableTouchLayout();model.singleMode=singleMode;model.offline=offline;
 #endif
         model.multiMode=multi;model.groupPolicy=groups; Simulation simulation; View view; view.fps=fps;
         // Installed examples are previews, never implicitly selected or tuned.
-        if(decode || !live || !profileFile.empty()) {
+        if(!singleMode && (decode || !live || !profileFile.empty())) {
             string home=getenv("HOME")?getenv("HOME"):".";
             auto configHome=std::filesystem::path(getenv("XDG_CONFIG_HOME")?getenv("XDG_CONFIG_HOME"):home+"/.config");
             auto dataHome=std::filesystem::path(getenv("XDG_DATA_HOME")?getenv("XDG_DATA_HOME"):home+"/.local/share");
@@ -1709,6 +2116,7 @@ int main(int argc,char** argv) {
             for(auto& [name,p]:found) {model.settings[14].choices.push_back(name);model.profiles.push_back(std::move(p));}
             if(!chosen.empty()) {model.settings[14].value=chosen;model.page=3;}
         }
+        if(singleMode && !decode){model.settings[0].value=mhz(singleHz);model.page=0;model.focus=0;}
         std::filesystem::path configPath;
         std::filesystem::path controlsPath;
         auto saveControls=[&] {
@@ -1725,11 +2133,11 @@ int main(int argc,char** argv) {
             std::filesystem::rename(tmp,notesPath);
         };
         auto saveSettings=[&] {
-            if(configPath.empty()) return;
+            if(configPath.empty() || model.demoActive) return;
             std::filesystem::create_directories(configPath.parent_path());
             auto tmp=configPath;tmp+=".tmp";
             std::ofstream out(tmp);
-            for(const auto& setting:model.settings) if(setting.name!="Calibration time" || model.calibrationTimeOverride) out<<setting.name<<'\t'<<setting.value<<'\n';
+            for(const auto& setting:model.settings) if(setting.name!="Calibration time" || model.calibrationTimeOverride) out<<setting.name<<'\t'<<(model.touchDashboard && setting.name=="Recording"?"Off":setting.value)<<'\n';
             if(model.combinedListening)out<<"Sample rate mode\t"<<(model.value("Sample rate")=="Auto"?"auto":"manual")<<'\n';
             if(model.profile() && model.selectedSite())out<<"Profile site\t"<<model.profile()->name<<'\t'<<model.selectedSite()->name<<'\n';
             out.close();if(out) std::filesystem::rename(tmp,configPath);
@@ -1745,7 +2153,7 @@ int main(int argc,char** argv) {
             model.settings[0].value="";model.settings[12].value="";model.page=3;model.focus=1; model.settings[3].value="1.536";
             model.settings[1].value="28";model.settings[1].decimal=false;model.settings[1].maximum=49;
             string configHome=getenv("XDG_CONFIG_HOME")?getenv("XDG_CONFIG_HOME"):string(getenv("HOME"))+"/.config";
-            configPath=std::filesystem::path(configHome)/"bsdr/settings.tsv";
+            configPath=std::filesystem::path(configHome)/(singleMode?"bsdr/single.tsv":"bsdr/settings.tsv");
             std::ifstream saved(configPath); string line,savedSiteProfile,savedSiteName;bool savedRateMode=false;
             while(std::getline(saved,line)) {
                 if(line=="Sample rate mode\tauto" || line=="Sample rate mode\tmanual"){savedRateMode=true;continue;}
@@ -1782,9 +2190,10 @@ int main(int argc,char** argv) {
                 for(size_t i=0;i<p->sites.size();++i)if(p->sites[i].name==savedSiteName)model.siteSelected=static_cast<int>(i);
             }
             // An unrelated profile's global Frequency is never a learned site control.
-            if(model.profile())model.settings[0].value=model.chosenControl();
+            if(singleMode){model.settings[0].value=mhz(singleHz);model.page=0;model.focus=0;if(singleMode==3)model.settings[3].value="Auto";}
+            else if(model.profile())model.settings[0].value=model.chosenControl();
             simulation.rows.clear();simulation.events.clear();
-            NativeConfig config;config.device=device;config.input=input;config.groups=groups;config.trunk=trunk;config.signalHandler=stop;
+            NativeConfig config;config.device=device;config.input=input;config.groups=groups;config.trunk=trunk;config.singleMode=singleMode;config.signalHandler=stop;
             config.replay=replay;config.loop=loop;config.p25Phase=p25Phase;config.p25System=p25System;
             config.frequency=model.value("Frequency");config.gain=model.value("Gain");config.squelch=model.value("Squelch");
             config.volume=stoi(model.value("Volume"));config.muted=model.value("Mute")=="On";
@@ -1798,11 +2207,13 @@ int main(int argc,char** argv) {
             int log=open((stateDir/"decoder.log").c_str(),O_WRONLY|O_CREAT|O_APPEND,0600);
             if(log>=0) {dup2(log,STDERR_FILENO);close(log);}
             #ifdef BSDR_ANDROID
-            radio=make_unique<NativeReceiver>(config); decoder=static_cast<NativeReceiver*>(radio.get());
+            radio=make_unique<NativeReceiver>(config);
+            if(offline)model.page=0;
+            else decoder=static_cast<NativeReceiver*>(radio.get());
             #else
             if(multi)radio=make_unique<bsdr_multi::MultiReceiver>(config,multiIq);else radio=make_unique<NativeReceiver>(config); decoder=static_cast<NativeReceiver*>(radio.get());
             #endif
-            simulation.log("Native P25 ready / Space "+model.primaryAction(),2);
+            simulation.log(offline?"Select an input device or open Profiles":"Native receiver ready / Enter "+model.primaryAction(),2);
 #else
             throw runtime_error("Native decoder is not linked. Build with beta/native/build.sh");
 #endif
@@ -1816,6 +2227,14 @@ int main(int argc,char** argv) {
         const bool explicitAliases=!aliasFile.empty();
         const auto configDirectory=std::filesystem::path(getenv("XDG_CONFIG_HOME")?getenv("XDG_CONFIG_HOME"):string(getenv("HOME"))+"/.config")/"bsdr";
         const auto legacyAlias=configDirectory/"aliases.tsv";
+#ifdef BSDR_ANDROID
+        const auto lockPath=configDirectory/"text-size-locked";
+        view.textSizeLocked=std::filesystem::exists(lockPath);
+        const auto visibilityPath=configDirectory/"hide-demo";
+        model.demoVisible=!replay && !std::filesystem::exists(visibilityPath);
+        optional<Model> radioModel;
+        unique_ptr<RtlInput> parkedRadio;
+#endif
         auto& aliases=model.aliases;
         std::filesystem::path listeningPath;
         auto readAliases=[&](const std::filesystem::path& path) {
@@ -1828,7 +2247,8 @@ int main(int argc,char** argv) {
         };
         auto loadAliasScope=[&] {
             aliases.clear();model.aliasPreferences.clear();model.aliasPolicy.clear();model.policyAvailable=false;model.aliasSelected=0;
-            if(!explicitAliases)aliasFile=(model.profile()?systemAliasPath(configDirectory,*model.profile()):legacyAlias).string();
+            if(model.demoActive)aliasFile=(std::filesystem::path(getenv("HOME"))/"demo/share/bsdr/profiles/aliases.tsv").string();
+            else if(!explicitAliases)aliasFile=(model.profile()?systemAliasPath(configDirectory,*model.profile()):legacyAlias).string();
             listeningPath=aliasFile+".listening.tsv";readAliases(aliasFile);
             if(model.profile() && !explicitAliases) {
                 for(const auto& entry:model.profile()->audience)if(!aliases.contains(entry.id))aliases[entry.id].name=entry.name;
@@ -1837,7 +2257,7 @@ int main(int argc,char** argv) {
             for(auto& [id,alias]:aliases){if(!model.aliasPreferences.contains(id))model.aliasPreferences[id]=false;alias.listening=model.aliasPreferences[id];}
             model.settings[13].value=aliases.contains(model.talkgroup())?aliases[model.talkgroup()].name:"";
 #ifdef BSDR_NATIVE
-            if(decoder)decoder->setListeningDefaults(model.aliasPreferences);
+            if(decoder && !singleMode)decoder->setListeningDefaults(model.aliasPreferences);
 #endif
         };
         auto saveAliases=[&] {
@@ -1854,7 +2274,7 @@ int main(int argc,char** argv) {
             for(auto [id,listen]:model.aliasPreferences)out<<id<<'\t'<<listen<<'\n';
             out.close();if(!out)throw runtime_error("Cannot save listening choices");std::filesystem::rename(tmp,listeningPath);
         };
-        loadAliasScope();
+        if(!singleMode)loadAliasScope();
         auto savedPreferences=model.aliasPreferences;
 #ifdef BSDR_NATIVE
         string calibrationKey,calibrationSite;
@@ -1871,7 +2291,21 @@ int main(int argc,char** argv) {
         AdaptiveRefresh refresh;
         auto lastInput=Clock::now(); string buffer;
         auto audioStatusUntil=Clock::time_point{};
+        bool tunePending=false;
+        auto nextTune=Clock::now();
+#ifdef BSDR_ANDROID
+        session::Recording capture;
+        model.settings[8].value="Off";
+#endif
         while(!stopped) {
+#ifdef BSDR_NATIVE
+            if(singleMode && tunePending && decoder && Clock::now()>=nextTune && decoder->decoderState()=="Running"){
+                string error=decoder->apply("Frequency",model.value("Frequency"));
+                nextTune=Clock::now()+chrono::milliseconds(100);
+                if(error.empty())tunePending=false;
+                else {model.audioTestStatus=error;audioStatusUntil=Clock::now()+chrono::seconds(2);}
+            }
+#endif
             if(model.muteToggleRequested){
                 model.muteToggleRequested=false;string next=model.value("Mute")=="On"?"Off":"On",error;
 #ifdef BSDR_NATIVE
@@ -1892,10 +2326,62 @@ int main(int argc,char** argv) {
                 audioStatusUntil=Clock::now()+chrono::seconds(3);refresh.request();
             }
             if(savedPreferences!=model.aliasPreferences) {saveListening();savedPreferences=model.aliasPreferences;}
-            if(model.profileSelectionChanged) {model.profileSelectionChanged=false;
-#ifdef BSDR_NATIVE
-                if(decoder)decoder->requestStop();
+#ifdef BSDR_ANDROID
+            if(view.textSizeRequested){
+                view.textSizeRequested=false;
+                std::error_code error;
+                if(view.textSizeLocked)std::filesystem::remove(lockPath,error);
+                else std::filesystem::create_directories(lockPath,error);
+                if(!error)view.textSizeLocked=!view.textSizeLocked;
+                else {model.audioTestStatus="Cannot save text size lock";audioStatusUntil=Clock::now()+chrono::seconds(3);}
+                refresh.request();
+            }
+            if(model.demoVisibilityRequested){
+                model.demoVisibilityRequested=false;
+                std::error_code error;
+                std::filesystem::create_directories(configDirectory,error);
+                if(!error && !model.demoVisible)std::filesystem::remove(visibilityPath,error);
+                else if(!error){std::ofstream flag(visibilityPath);flag<<"hidden";flag.close();if(!flag)error=std::make_error_code(std::errc::io_error);}
+                if(!error)model.demoVisible=!model.demoVisible;
+                else {model.audioTestStatus="Cannot save Demo visibility";audioStatusUntil=Clock::now()+chrono::seconds(3);}
+                refresh.request();
+            }
+            if(decoder && (model.stopForSelection || model.profileSelectionChanged)){
+                decoder->requestStop();
+                decoder->takeCalibrationResult();
+                decoder->controlRecoveryRequested=false;
+                model.recalibrateRequested=model.recalibrationPending=model.decoderToggleRequested=false;
+                calibrationForced=false;
+                model.stopForSelection=false;
+            }
+            if(model.demoRequested && (!decoder || (decoder->finished() && !decoder->calibrating()))){
+                model.demoRequested=false;
+                radioModel=model;
+                parkedRadio=std::move(radio);decoder=nullptr;
+                model.demoActive=true;model.nativeInput=model.liveInput=false;
+                model.settings[14].value="None";model.settings[0].value="853.50000";
+                model.settings[8].value=capture.active()?"On":"Off";model.settings[9].value="Off";
+                model.siteSelected=model.callScroll=model.selected=0;model.aliasFocus=false;
+                simulation=Simulation{};loadAliasScope();savedPreferences=model.aliasPreferences;
+                refresh.request();
+            }
+            if(model.demoActive && (model.profileSelectionChanged || !model.demoVisible)){
+                bool selected=model.profileSelectionChanged,show=model.demoVisible,settings=model.settingsOpen;
+                string choice=model.value("Profile");
+                model=std::move(*radioModel);radioModel.reset();
+                model.demoVisible=show;model.settingsOpen=settings;model.settings[8].value=capture.active()?"On":"Off";
+                radio=std::move(parkedRadio);
+                if(!offline)decoder=static_cast<NativeReceiver*>(radio.get());
+                simulation.rows.clear();simulation.events.clear();
+                if(selected){
+                    model.settings[14].value=choice;model.previewSite(0);
+                    model.settings[0].value=model.chosenControl();
+                    model.page=choice=="None"?0:3;model.profileSelectionChanged=true;
+                }else{loadAliasScope();savedPreferences=model.aliasPreferences;}
+                refresh.request();
+            }
 #endif
+            if(model.profileSelectionChanged) {model.profileSelectionChanged=false;
                 loadAliasScope();savedPreferences=model.aliasPreferences;saveSettings();}
             if(model.importLegacy) {
                 model.importLegacy=false;
@@ -1920,20 +2406,20 @@ int main(int argc,char** argv) {
                     if(!replaced){model.profiles.push_back(p);model.settings[14].choices.push_back(p.name);}
                     model.settings[14].value=p.name;model.siteSelected=z.siteIndex;model.settings[0].value=model.chosenControl();
                     loadAliasScope();savedPreferences=model.aliasPreferences;saveSettings();z.active=false;
-                    model.page=model.combinedListening?0:2;model.aliasFocus=model.combinedListening;model.focus=1;model.channelHint="Profile saved / enable talkgroups, then Space Start on Profile Setup";
+                    model.page=model.combinedListening?0:2;model.aliasFocus=model.combinedListening;model.focus=1;model.channelHint="Profile saved / enable talkgroups, then Enter Start on Profile Setup";
                 }catch(const ProfileFieldError& e){z.reject(e);}catch(const std::exception& e){z.error=e.what();}
             }
             if(model.profileLoadRequested) {
                 model.profileLoadRequested=false;
                 const auto& sites=model.sites();
-                if(model.nativeInput && model.decoderState!="Stopped")model.channelHint="Stop the decoder with Space before loading a site";
+                if(model.nativeInput && model.decoderState!="Stopped")model.channelHint="Stop the decoder with Enter before loading a site";
                 else if(sites.empty())model.channelHint="Choose a manual profile first";
                 else {
                     const auto& site=sites[clamp(model.siteSelected,0,static_cast<int>(sites.size())-1)];
                     auto chosen=model.chosenControl();
                     if(chosen.empty()) {
                         model.settings[0].value="";saveSettings();
-                        model.channelHint="No saved control / Space Start scans all candidates";
+                        model.channelHint=model.offline?"No saved control / site saved":"No saved control / Enter Start scans all candidates";
                     } else {
 #ifdef BSDR_NATIVE
                         string error=decoder?decoder->apply("Frequency",chosen,0):"";
@@ -1942,14 +2428,14 @@ int main(int argc,char** argv) {
 #endif
                         {
                             model.settings[0].value=chosen;saveSettings();
-                            model.channelHint="Loaded "+site.name+" / "+chosen+" MHz / Space Start";
+                            model.channelHint="Loaded "+site.name+" / "+chosen+" MHz / Enter Start";
                         }
                     }
                 }
             }
 #ifdef BSDR_NATIVE
-            if(decoder)decoder->setListeningDefaults(model.aliasPreferences);
-            if(decoder && Clock::now()>=policyRetry) {
+            if(decoder && !singleMode)decoder->setListeningDefaults(model.aliasPreferences);
+            if(decoder && !singleMode && Clock::now()>=policyRetry) {
                 policyRetry=Clock::now()+chrono::milliseconds(500);
                 const auto& actual=decoder->listeningPolicies();
                 for(auto [id,listen]:model.aliasPreferences)
@@ -1957,6 +2443,10 @@ int main(int argc,char** argv) {
             }
             if(decoder && decoder->finished() && !decoder->calibrating()) {
                 const auto* site=model.selectedSite();decoder->setSiteControls(site?site->controls:vector<string>{},site?site->identity:"");
+                if(model.siteStartPending){
+                    model.siteStartPending=false;
+                    model.decoderToggleRequested=true;
+                }
             }
             if(decoder)model.receptionStatus=multi?"Multi control / see Events for grants":decoder->receptionStatus;
             if(decoder && decoder->controlRecoveryRequested && !multi && model.decoderState=="Running" && model.profile() && !model.recalibrationPending && !decoder->calibrating()) {
@@ -1967,13 +2457,13 @@ int main(int argc,char** argv) {
                 model.recalibrateRequested=false;
                 if(!decoder || !input.empty())model.channelHint="Recalibrate requires a live RF profile";
                 else if(!model.profile() || !model.selectedSite())model.channelHint="Choose a profile and site before recalibrating";
-                else if(decoder->calibrating() || model.recalibrationPending)model.channelHint="Calibration already in progress / Space Cancel";
+                else if(decoder->calibrating() || model.recalibrationPending)model.channelHint="Calibration already in progress / Enter Cancel";
                 else {
                     recalibrationProfile=model.profile();recalibrationSite=model.selectedSite();
                     auto state=decoder->decoderState();
                     calibrationResume=state=="Running" || state=="Starting";
                     model.recalibrationPending=true;
-                    model.channelHint="Stopping receiver for recalibration / Space Cancel";
+                    model.channelHint="Stopping receiver for recalibration / Enter Cancel";
                     if(calibrationResume)decoder->requestStop();
                 }
             }
@@ -1982,14 +2472,14 @@ int main(int argc,char** argv) {
                 calibrationForced=true;
                 if(decoder->beginCalibration(recalibrationSite->controls,model.calibrationSeconds(),model.value("Gain"),model.value("Squelch"))) {
                     model.recalibrationPending=false;model.page=3;model.focus=1;
-                    model.channelHint="Recalibrating all candidates / Space Cancel / saved choice retained until success";
+                    model.channelHint="Recalibrating all candidates / Enter Cancel / saved choice retained until success";
                     simulation.log("Recalibrating "+recalibrationProfile->system+" / "+recalibrationSite->name,2);
                 } else {model.recalibrationPending=false;calibrationForced=false;model.channelHint="Could not start recalibration / previous choice retained";}
             }
             if(decoder)if(auto result=decoder->takeCalibrationResult()) {
                 for(const auto& score:decoder->controlScores())simulation.log("Calibration "+score.frequency+" MHz / "+to_string(score.observations)+" valid observations / "+to_string(score.good)+" good / "+to_string(score.bad)+" bad",2);
                 if(result->empty()) {
-                    model.channelHint=calibrationForced?"Recalibration failed / no valid P25 control / previous choice retained":"Calibration failed / no valid P25 control found / Space retry";
+                    model.channelHint=calibrationForced?"Recalibration failed / no valid P25 control / previous choice retained":"Calibration failed / no valid P25 control found / Enter retry";
                     model.settings[0].value=calibrationForced?model.chosenControl():"";saveSettings();
                     simulation.log(model.channelHint,4);
                 } else {
@@ -1999,7 +2489,7 @@ int main(int argc,char** argv) {
                     simulation.log(model.channelHint,2);
                     if(!calibrationForced || calibrationResume)
                         decoder->toggle(*result,model.value("Gain"),model.value("Squelch"),stoi(model.value("Volume")),model.value("Mute")=="On");
-                    else model.channelHint+=" / stopped / Space Start";
+                    else model.channelHint+=" / stopped / Enter Start";
                 }
                 calibrationForced=false;calibrationResume=true;
                 calibrationKey.clear();calibrationSite.clear();
@@ -2019,7 +2509,8 @@ int main(int argc,char** argv) {
                         calibrationForced=false;calibrationResume=true;
                         calibrationKey=controlChoiceKey(*profile,*site);calibrationSite=site->name;
                         if(decoder->beginCalibration(site->controls,model.calibrationSeconds(),model.value("Gain"),model.value("Squelch"))) {
-                            model.page=3;model.focus=1;model.channelHint="Control calibration / "+to_string(model.calibrationSeconds())+"s per candidate / Space Cancel";
+                            if(!model.touchDashboard)model.page=3;
+                            model.focus=1;model.channelHint="Control calibration / "+to_string(model.calibrationSeconds())+"s per candidate / Enter Cancel";
                             simulation.log("Calibrating "+profile->system+" / "+site->name,2);
                         }
                     } else {
@@ -2037,11 +2528,16 @@ int main(int argc,char** argv) {
 #endif
             if(model.recordingToggleRequested){
                 model.recordingToggleRequested=false;string next=model.value("Recording")=="On"?"Off":"On",error;
-#ifdef BSDR_NATIVE
+#ifdef BSDR_ANDROID
+                error=capture.active()?capture.finish():capture.begin();
+                next=capture.active()?"On":"Off";
+                model.settings[8].value=next;
+                refresh.request();
+#elif defined(BSDR_NATIVE)
                 if(decoder)error=decoder->apply("Recording",next,0);
 #endif
-                if(error.empty()){model.settings[8].value=next;saveSettings();simulation.log("Recording: "+next,0);androidFeedback(next=="On"?"start":"stop");}
-                else {model.audioTestStatus=error;audioStatusUntil=Clock::now()+chrono::seconds(8);}
+                if(error.empty()){model.settings[8].value=next;simulation.log("Recording: "+next,0);androidFeedback(next=="On"?"start":"stop");}
+                else {simulation.log(error,4);model.audioTestStatus=error;audioStatusUntil=Clock::now()+chrono::seconds(8);}
             }
             if(model.audioTestRequested) {
                 model.audioTestRequested=false;
@@ -2109,6 +2605,15 @@ int main(int argc,char** argv) {
                     lastNotice=decoder->notice;simulation.rows=std::move(rows);
                 }
 #endif
+#ifdef BSDR_ANDROID
+                if(capture.active()){
+                    auto error=capture.frame(model,simulation,radio && radio->frequencyMHz()>0?radio->frequencyMHz():model.frequencyMHz());
+                    if(!error.empty()){
+                        model.settings[8].value="Off";simulation.log(error,4);
+                        model.audioTestStatus=error;audioStatusUntil=Clock::now()+chrono::seconds(8);refresh.request();
+                    }
+                }
+#endif
                 uint64_t revision=simulation.revision+static_cast<uint64_t>(simulation.tick);
                 auto mix=[&](uint64_t n){revision^=n+0x9e3779b97f4a7c15ULL+(revision<<6)+(revision>>2);};
                 if(refresh.enabled) {
@@ -2139,10 +2644,18 @@ int main(int argc,char** argv) {
             while(!buffer.empty()) {
                 auto key=nextKey(buffer,Clock::now()-lastInput>chrono::milliseconds(40));
                 if(key.empty()) break;
-                if(key=="record-toggle"){if(!model.editor&&!model.wizard.active&&!model.settingsOpen)model.recordingToggleRequested=true;continue;}
+                if(key=="record-toggle"){if(!model.editor&&!model.wizard.active)model.recordingToggleRequested=true;continue;}
                 if(key=="redraw"){view.previous.clear();view.lastWidth=view.lastHeight=0;view.previousProfileMode=-4;refresh.request();continue;}
                 refresh.request();
 #ifdef BSDR_ANDROID
+                if(key.starts_with("tune:")){
+                    if(singleMode){
+                        singleHz=stoi(key.substr(5));
+                        model.settings[0].value=mhz(singleHz);
+                        tunePending=model.decoderState=="Starting" || model.decoderState=="Running";
+                    }
+                    continue;
+                }
                 if(key=="panel-expand:1" || key=="panel-expand:0"){model.auxiliaryPanelOpen=key=="panel-expand:1";continue;}
 #endif
                 if(key=="q" && !model.editor && !model.wizard.active) { stopped=1; break; }
@@ -2157,19 +2670,72 @@ int main(int argc,char** argv) {
                         model.focus=priorFocus;model.page=priorPage;model.aliasFocus=priorAlias;key="enter";gestureAdjustment=true;gestureStepCount=abs(steps);
                     }catch(const exception& e){model.audioTestStatus=e.what();audioStatusUntil=Clock::now()+chrono::seconds(3);continue;}
                 }
+                // Header swipes and taps share the normal commit, decoder and save path.
+                if(model.touchDashboard && view.callHeader>0 && key.starts_with("mouse")){
+                    int button,x,y;char action;
+                    if(sscanf(key.c_str(),"mouse%d;%d;%d%c",&button,&x,&y,&action)==4 &&
+                       action=='M' && y==view.callHeader && (button==0 || button==66 || button==67)){
+                        for(const auto& hit:view.hits){
+                            if(hit.y!=y-1 || x-1<hit.x || x-1>=hit.x+hit.w)continue;
+                            if(hit.setting!=4 && hit.setting!=5 && hit.setting!=9)continue;
+                            if(model.editor && model.editor->setting!=hit.setting)break;
+                            if(hit.setting==4){
+                                if(model.headerEditing()){
+                                    if(button==0){
+                                        int offset=x-1-hit.x-(view.lastWidth<=56?4:7);
+                                        if(offset>=0){
+                                            model.editor->cursor=min(model.editor->pending.size(),size_t(view.filterOffset+offset));
+                                            model.editor->replace=false;
+                                        }
+                                    }else model.key(button==66?"right":"left");
+                                    key.clear();
+                                }
+                                break;
+                            }
+                            if(!model.editor && !model.begin(hit.setting))break;
+                            if(button!=0 || !view.editField)model.key(button==67?"left":"right");
+                            key="enter";
+                            break;
+                        }
+                        if(key.empty())continue;
+                    }
+                }
                 if(key.starts_with("mouse")) {
                     int button=0,x=0,y=0;char action=0;
                     int parsed=sscanf(key.c_str(),"mouse%d;%d;%d%c",&button,&x,&y,&action);
                     if(parsed==4 && (button==64 || button==65) && action=='M' && !model.editor){
                         if(model.touchDashboard && model.settingsOpen){model.key(button==65?"down":"up");continue;}
-                        if(model.touchDashboard && model.page==3 && y-1>=view.panels[1].y)continue;
-                        if(model.touchDashboard && model.page==0 && y-1>=view.dashboardEvents.y && y-1<view.dashboardEvents.y+view.dashboardEvents.h && x-1>=view.dashboardEventLeft-1){model.eventScroll=clamp(model.eventScroll+(button==65?1:-1),0,max(0,static_cast<int>(simulation.events.size())-max(1,view.dashboardEvents.h-2)));continue;}
+                        if(model.touchDashboard && model.page==3){
+                            const auto& area=view.panels[view.pickerBelow?1:0];
+                            if(y-1<area.y || y-1>=area.y+area.h)continue;
+                        }
+                        if(view.dashboardEvents.h && y-1>=view.dashboardEvents.y && y-1<view.dashboardEvents.y+view.dashboardEvents.h){
+                            if(model.eventsExpanded)model.eventScroll=clamp(model.eventScroll+(button==65?1:-1),0,max(0,static_cast<int>(simulation.events.size())-view.dashboardEvents.h));
+                            continue;
+                        }
 
-                        if(!model.wizard.active || model.wizard.selectingSite){model.focus=1;if(model.combinedListening&&model.page==0)model.aliasFocus=view.aliasAt(x-1,y-1);model.key(button==65?"down":"up");}continue;
+                        if(!model.wizard.active || model.wizard.selectingSite){
+                            model.focus=1;
+                            if(model.combinedListening && model.page==0)model.aliasFocus=view.aliasAt(x-1,y-1);
+                            // Touch selection follows the finger. Text scrolling and desktop wheels keep their direction.
+                            const bool selecting=model.touchDashboard && !model.infoKind;
+                            model.key((button==65)!=selecting?"down":"up");
+                        }
+                        continue;
+                    }
+                    if(parsed==4 && button==0 && action=='M' && model.touchDashboard && model.editor){
+                        const auto& field=view.editField;
+                        if(!field || y-1!=field->y || x-1<field->x || x-1>=field->x+field->w)
+                            model.key("escape");
+                        continue;
                     }
                     if(parsed==4 && button==0 && action=='M' && model.wizard.active){
                         --x;--y;
                         if(view.wizardCancelButton && y==view.wizardCancelButton->y && x>=view.wizardCancelButton->x && x<view.wizardCancelButton->x+view.wizardCancelButton->w)model.key("escape");
+                        else if(model.touchDashboard && !model.wizard.selectingSite && view.editField){
+                            const auto& field=*view.editField;
+                            model.wizardPaused=y!=field.y || x<field.x || x>=field.x+field.w;
+                        }
                         else if(model.wizard.selectingSite)for(const auto& hit:view.wizardSiteRows)if(y==hit.y && x>=hit.x && x<hit.x+hit.w){model.wizard.selectedSite=static_cast<int>(hit.setting);model.key("enter");break;}
                         continue;
                     }
@@ -2182,8 +2748,14 @@ int main(int argc,char** argv) {
                             continue;
                         }
                         auto menuHit=[&](const optional<Hit>& hit){return hit && y==hit->y && x>=hit->x && x<hit->x+hit->w;};
+                        if(view.dashboardEvents.h && y>=view.dashboardEvents.y && y<view.dashboardEvents.y+view.dashboardEvents.h){
+                            model.eventsExpanded=!model.eventsExpanded;
+                            model.eventScroll=0;
+                            continue;
+                        }
+                        if(menuHit(view.textSizeButton)){view.textSizeRequested=true;continue;}
+                        if(menuHit(view.demoVisibility)){model.demoVisibilityRequested=true;continue;}
                         if(menuHit(view.profileShortcut)){model.begin(14);continue;}
-                        if(menuHit(view.profileClose)){model.profileSelectorOpen=false;model.infoKind=0;model.page=0;continue;}
                         if(view.systemEditButton && y==view.systemEditButton->y && x>=view.systemEditButton->x && x<view.systemEditButton->x+view.systemEditButton->w){model.key("\\");continue;}
                         bool profileClicked=false;for(const auto& hit:view.profileChoiceRows)if(y==hit.y && x>=hit.x && x<hit.x+hit.w){model.profileSelectorIndex=static_cast<int>(hit.setting);model.key("enter");profileClicked=true;break;}if(profileClicked)continue;
                         if(view.decoderButton && y==view.decoderButton->y && x>=view.decoderButton->x && x<view.decoderButton->x+view.decoderButton->w) {model.activatePrimary();continue;}
@@ -2192,10 +2764,18 @@ int main(int argc,char** argv) {
                         if(view.audioTestButton && y==view.audioTestButton->y && x>=view.audioTestButton->x && x<view.audioTestButton->x+view.audioTestButton->w) {model.key("f10");continue;}
                         if(view.navigation && y==view.navigation->y && x>=view.navigation->x && x<view.navigation->x+view.navigation->w) {model.key("f9");continue;}
                         if(view.infoButton && y==view.infoButton->y && x>=view.infoButton->x && x<view.infoButton->x+view.infoButton->w) {model.key(model.infoKind?"escape":"?");continue;}
+                        // In panel 2 a tap confirms the swipe highlight, even over a different row.
+                        if(view.pickerBelow && model.profileSelectorOpen && !model.settingsOpen && !model.infoKind) {
+                            const auto& panel=view.panels[1];
+                            if(y>=panel.y && y<panel.y+panel.h) {
+                                model.key("enter");
+                                continue;
+                            }
+                        }
                         if(view.recalibrateButton && y==view.recalibrateButton->y && x>=view.recalibrateButton->x && x<view.recalibrateButton->x+view.recalibrateButton->w) {model.key("c");continue;}
                         bool siteClicked=false;
                         for(const auto& hit:view.siteRows)if(y==hit.y && x>=hit.x && x<hit.x+hit.w) {
-                            model.previewSite(static_cast<int>(hit.setting));model.focus=1;siteClicked=true;break;
+                            model.tapSite(static_cast<int>(hit.setting));siteClicked=true;break;
                         }
                         if(siteClicked)continue;
                         bool aliasClicked=false;
@@ -2203,6 +2783,7 @@ int main(int argc,char** argv) {
                             model.focus=1;model.aliasFocus=model.combinedListening;model.aliasSelected=static_cast<int>(hit.setting);model.key("enter");aliasClicked=true;break;
                         }
                         if(aliasClicked)continue;
+                        if(model.touchDashboard && view.callHeader && y>=view.callHeader && y<view.callBottom && x<view.callEdge)continue;
                         if(model.combinedListening && model.page==0 && y>=view.panels[1].y && y<view.panels[1].y+view.panels[1].h)model.aliasFocus=view.aliasAt(x,y);
                         for(int i=0;i<2 && !model.settingsOpen;++i) if(y>=view.panels[i].y && y<view.panels[i].y+view.panels[i].h) model.focus=i;
                         for(const auto& hit:view.hits) if(y==hit.y && x>=hit.x && x<hit.x+hit.w) {model.begin(hit.setting);break;}
@@ -2220,7 +2801,7 @@ int main(int argc,char** argv) {
 #ifdef BSDR_NATIVE
                         if(decoder && s.value!=previousValue) {
                             uint32_t tg=0;
-                            // Hold follows the selected displayed talkgroup; use the current call when unambiguous.
+                            // Hold the first displayed call on the read-only dashboard.
                             vector<const Row*> visible;
                             for(const auto& row:simulation.rows) {
                                 string name=row.name,filter=model.value("Filter");
@@ -2233,13 +2814,14 @@ int main(int argc,char** argv) {
                                 if(model.value("Sort")=="Frequency") return a->offset<b->offset;
                                 return a->name<b->name;
                             });
-                            if(!visible.empty()) tg=visible[clamp(model.selected,0,static_cast<int>(visible.size())-1)]->to;
+                            if(!visible.empty()) tg=visible[clamp(model.touchDashboard?model.callScroll:model.selected,0,static_cast<int>(visible.size())-1)]->to;
                             string error=(s.name=="Calibration time" || s.name=="Panel order")?"":decoder->apply(s.name,s.value,tg);
                             if(!error.empty()) {model.settings[*editing].value=previousValue;simulation.log(error,4);if(gestureAdjustment){model.audioTestStatus=error;audioStatusUntil=Clock::now()+chrono::seconds(3);}continue;}
                         }
 #endif
                         if(s.value!=previousValue){
                             if(s.name=="Recording")androidFeedback(s.value=="On"?"start":"stop");
+                            else if(*editing==5 || *editing==9)androidFeedback("tick");
                             else if(s.kind==Kind::Number || *editing==3)androidFeedback("tick",gestureAdjustment?gestureStepCount:1);
                         }
                         if(s.name=="Talkgroup") {

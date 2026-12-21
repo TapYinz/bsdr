@@ -22,4 +22,4 @@ set_source_files_properties(${BSDR_PORTED_BETA}/bsdr.cpp PROPERTIES COMPILE_DEFI
 target_compile_definitions(bsdr_android PRIVATE BSDR_NATIVE=1 BSDR_ANDROID=1)
 target_compile_options(bsdr_android PRIVATE -O2 -Wall -Wextra -UNDEBUG)
 target_link_libraries(bsdr_android PRIVATE dsd-neo_engine dsd-neo_app_control dsd-neo_feature_rtlsdr dsd-neo_vendor_rtlsdr log aaudio android)
-target_link_options(bsdr_android PRIVATE -static-libstdc++ -Wl,--exclude-libs,ALL -Wl,-z,max-page-size=16384)
+target_link_options(bsdr_android PRIVATE -Wl,--wrap=AAudioStream_write -static-libstdc++ -Wl,--exclude-libs,ALL -Wl,-z,max-page-size=16384)
