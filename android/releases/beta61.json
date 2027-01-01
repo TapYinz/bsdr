@@ -1,0 +1,24 @@
+{
+  "package": "org.tapyinz.bsdr",
+  "abi": "arm64-v8a",
+  "min_api": 28,
+  "target_api": 34,
+  "apk": "BSDR-Android-arm64-beta61.apk",
+  "sha256": "fa7bf0a2c5dc305e5e4c74e6f3aa2b282a590a311c9d00b6d1c0ecd557e56213",
+  "native_sha256": "8386a300c7ae0ae9bcb22bb39a03b13c1abb95296905fd5a9df9cf5e70bce701",
+  "native_dependencies": [
+    "liblog.so",
+    "libaaudio.so",
+    "libandroid.so",
+    "libm.so",
+    "libdl.so",
+    "libc.so"
+  ],
+  "mode": "Native BSDR terminal + touch keys, in-process DSD P25 decoder, Android USB FD and AAudio",
+  "signing": "Development certificate; not a production release key",
+  "version_code": 61,
+  "version_name": "0.3.0-android-beta61",
+  "debuggable": false,
+  "signer_certificate_sha256": "59f71647201401b94fef7e7536aa80710349caf28e2792f0b34cec40b2a60339",
+  "validation": "HD1901 offline preview core 0. Verified continuous panel borders in screenshots and Sites navigation in both orientations. No live RF."
+}

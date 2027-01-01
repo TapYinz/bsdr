@@ -1,5 +1,5 @@
 """Test tap dismissal on the isolated offline preview, with test_keyboard enabled, starting in Trunk."""
-from device_demo_profile import click,profile
+from device_demo_profile import open_profiles,click,profile
 from device_single import rotate,wait,read,tap,inp,menu,tile
 
 def editing(mode):
@@ -40,7 +40,7 @@ def check(orientation):
 check('portrait')
 check('landscape')
 rotate('portrait')
-click(' Profiles ')
+open_profiles()
 profile('+ New profile')
 s=editing(0)
 inp('text','abc')

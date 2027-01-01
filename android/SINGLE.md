@@ -2,7 +2,7 @@
 
 Open **Input** in panel 1. The square buttons list Playback, the mode switch and connected USB devices from left to right. Opening Input reads the current USB device list. Tap outside the buttons to close it.
 
-Choose **Single** to replace the trunk dashboard with a tuner in panel 2. Select **Input → RTL-SDR** for reception. For simulated calls, use **Trunk → Profiles → Demo**. The **Show Demo profile** switch in Settings controls whether it appears. Choose the modulation and frequency, then tap **Enter Start**. Switching modulation restarts the receiver session in the stopped state.
+Choose **Single** to replace the trunk dashboard with a tuner in panel 2. Select **Input → RTL-SDR** for reception. For simulated calls, use **Trunk → Sites → Profiles → Demo**. The **Show Demo profile** switch in Settings controls whether it appears. Choose the modulation and frequency, then tap **Enter Start**. Switching modulation restarts the receiver session in the stopped state.
 
 | Mode | Use |
 | --- | --- |

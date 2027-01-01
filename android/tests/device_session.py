@@ -1,5 +1,5 @@
 """Offline test with the preview package and test_capture, no USB device."""
-from device_demo_profile import click,profile,dashboard
+from device_demo_profile import open_profiles,click,profile,dashboard
 from device_single import rotate,wait,read,tap,inp,menu,tile
 from device_alias_mute import home
 import time,json,wave
@@ -10,7 +10,7 @@ assert 'Rec .' in read()[0] and '⚙' in read()[s['spectrumPanelRows']-1] and '�
 click('⚙')
 wait(lambda t,l:'2 Settings' in ''.join(l))
 click(' Close ')
-click(' Profiles ')
+open_profiles()
 profile('Demo / simulated')
 s=dashboard(True)
 x=round(s['screenX']+(s['recLeft']+s['recRight'])/2)

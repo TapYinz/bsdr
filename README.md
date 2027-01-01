@@ -4,8 +4,8 @@
 <h1 align="center">BSDR</h1>
 <p align="center"><strong>A software-defined radio for Android and the Linux terminal</strong></p>
 <p align="center">
-  <a href="https://github.com/TapYinz/bsdr/releases/download/android-beta57/BSDR-Android-arm64-beta57.apk"><strong>Download Android beta57 ↓</strong></a> ·
-  <a href="https://github.com/TapYinz/bsdr/releases/tag/android-beta57">Release notes &amp; checksums</a> ·
+  <a href="https://github.com/TapYinz/bsdr/releases/download/android-beta61/BSDR-Android-arm64-beta61.apk"><strong>Download Android beta61 ↓</strong></a> ·
+  <a href="https://github.com/TapYinz/bsdr/releases/tag/android-beta61">Release notes &amp; checksums</a> ·
   <a href="android/README.md">Android guide</a> ·
   <a href="docs/bsdr-native.txt">Linux guide</a>
 </p>
@@ -20,7 +20,7 @@ Follow P25 trunked calls with an RTL-SDR. Watch the spectrum, see who's talking 
 
 | Platform | What you need | Start the demo |
 | --- | --- | --- |
-| [Android](android/README.md) | Android 9+ on 64-bit ARM | Install the APK and open **Profiles → Demo**. If hidden, enable **Show Demo profile** in Settings. |
+| [Android](android/README.md) | Android 9+ on 64-bit ARM | Install the APK and open **Sites → Profiles → Demo**. If hidden, enable **Show Demo profile** in Settings. |
 | [Linux](docs/bsdr-native.txt) | An installed BSDR terminal receiver | Run `bsdr --demo` in a terminal. |
 
 Demo simulates call activity without live reception. Android Demo has no voice audio.
@@ -28,7 +28,7 @@ Demo simulates call activity without live reception. Android Demo has no voice a
 ## Listen on Android
 
 1. Connect an RTL-SDR and antenna. Open **Input**, select the receiver and allow USB access.
-2. Open **Profiles** in Panel 2 and choose a system. Tap a site under **Sites by name** to start listening.
+2. From **Now Playing**, tap **Sites → Profiles** and choose a system. Swipe to highlight a site, then tap the list to start listening.
 3. In **Aliases**, tap **[Muted]** or **[Unmuted]** to change which talkgroups you hear. Swipe up or down on the spectrum to adjust volume.
 
 | To do this | Use these controls |
@@ -37,7 +37,7 @@ Demo simulates call activity without live reception. Android Demo has no voice a
 | [Record a session](android/RECORDING.md) | Hold **Rec** until the dot turns red. Tap again to save the WAV audio and matching `.bsdr` timeline. |
 | [Replay a call](android/RECORDING.md) | Stop reception, choose **Input → Playback** and tap a recording. Press **Play** or tap an event to jump to it. **Back** returns to the list. |
 
-**Beta status** · The Android interface was tested on a OnePlus 7T running Android 16. [Beta57 checks](android/releases/beta57.json) covered offline controls and replay. Live reception was not retested for this build. TETRA decoding was removed from the Android APK in beta56.
+**Beta status** · The Android interface was tested on a OnePlus 7T running Android 16. [Beta61 checks](android/releases/beta61.json) covered offline Sites navigation and panel borders in portrait and landscape. Live reception was not retested for this build. TETRA decoding was removed from the Android APK in beta56.
 
 ## Build and configure
 

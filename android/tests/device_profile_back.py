@@ -1,5 +1,5 @@
 """Run on offline preview with the bundled PSERN profile."""
-from device_demo_profile import click,profile,dashboard
+from device_demo_profile import open_profiles,click,profile,dashboard
 from device_single import inp,rotate,wait,read
 
 def picker():
@@ -8,7 +8,7 @@ def picker():
 
 rotate('portrait')
 dashboard(False)
-click(' Profiles ')
+open_profiles()
 picker()
 profile('PSERN')
 wait(lambda t,l:any('SITES BY NAME' in r for r in l))

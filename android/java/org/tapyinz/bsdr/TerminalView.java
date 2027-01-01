@@ -174,8 +174,9 @@ final class TerminalView extends View implements InputManager.InputDeviceListene
  private void drawPanelMenu(Canvas canvas){
   float left=originX+cw,right=originX+(cols-1)*cw,top=ch,bottom=(panelSplit()-1)*ch;
   paint.setColor(BG);canvas.drawRect(left,top,right,bottom+ch,paint);
-  paint.setColor(foreground[panelSplit()-1][0]);paint.setStrokeWidth(1.5f);
-  canvas.drawLine(left,bottom+ch*.5f,right,bottom+ch*.5f,paint);
+  borderPaint.setColor(foreground[panelSplit()-1][0]);
+  float yBorder=rowCenter(panelSplit()-1);
+  canvas.drawLine(Math.round(left),yBorder,Math.round(right),yBorder,borderPaint);
   menuBoxes.clear();
   float gap=cw*.65f,available=right-left-2*cw;
   int visible=Math.min(menuItems.length,Math.max(1,(int)(available/(3.55f*ch+gap))));
@@ -308,7 +309,9 @@ final class TerminalView extends View implements InputManager.InputDeviceListene
  }
  private boolean profilePanel(){
   int split=lowerPanelStart();
-  return split>=0 && split<rows && new String(chars[split]).contains("2 Profiles");
+  if(split<0 || split>=rows)return false;
+  String title=new String(chars[split]);
+  return title.contains("2 Profiles") || title.contains("2 Sites");
  }
  // Lock the midpoint to one table. Consume the remaining finger's release as well.
  private synchronized boolean pinch(MotionEvent e){
@@ -399,8 +402,40 @@ final class TerminalView extends View implements InputManager.InputDeviceListene
   paint.setTextScaleX(1);
   paint.setFakeBoldText(false);
  }
+ // Use shared pixel boundaries instead of the font's box-drawing glyph metrics.
+ private final Paint borderPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+ private final Path corner=new Path();
+ private float columnCenter(int column){return Math.round(originX+(column+.5f)*cw);}
+ private float rowCenter(int row){return Math.round(originY+(row+.5f)*ch);}
+ private void drawBorder(Canvas canvas,int r,int c,int row){
+  char glyph=chars[r][c];
+  float x=columnCenter(c),y=rowCenter(row);
+  float left=Math.round(originX+c*cw),right=Math.round(originX+(c+1)*cw);
+  float top=Math.round(originY+row*ch),bottom=Math.round(originY+(row+1)*ch);
+  borderPaint.setColor(foreground[r][c]);
+  if(glyph=='─'){
+   if(c>0 && chars[r][c-1]=='│')left=columnCenter(c-1);
+   if(c+1<cols && chars[r][c+1]=='│')right=columnCenter(c+1);
+   canvas.drawLine(left,y,right,y,borderPaint);
+  }else if(glyph=='│'){
+   if(r>0 && chars[r-1][c]=='─')top=rowCenter(row-1);
+   if(r+1<rows && chars[r+1][c]=='─')bottom=rowCenter(row+1);
+   canvas.drawLine(x,top,x,bottom,borderPaint);
+  }else{
+   boolean down=glyph=='╭'||glyph=='╮';
+   float edge=glyph=='╭'||glyph=='╰'?right:left;
+   float radius=Math.min(Math.abs(edge-x),ch/2);
+   corner.rewind();
+   corner.moveTo(edge,y);
+   corner.quadTo(x,y,x,y+(down?radius:-radius));
+   corner.lineTo(x,down?bottom:top);
+   canvas.drawPath(corner,borderPaint);
+  }
+ }
  @Override protected synchronized void onDraw(Canvas canvas){drawFrames++;canvas.drawColor(BG);boolean profile=profileKeyboard();int split=lowerPanelStart();if(!profile&&(!showKeyboard()||inlineEditor())&&menuItems==null)drawSpectrum(canvas);
  measureSites(split);
+ borderPaint.setStyle(Paint.Style.STROKE);
+ borderPaint.setStrokeWidth(2*Math.max(1,Math.round(cw/20f)));
  int receiverRow=panelSplit()-1;
  if(receiverRow<0 || receiverRow>=rows || !new String(chars[receiverRow]).contains("Freq"))receiverRow=-1;
  float baseSize=paint.getTextSize();
@@ -414,6 +449,10 @@ final class TerminalView extends View implements InputManager.InputDeviceListene
   // Move the receiver readout backgrounds with the text below the taller buttons.
   float offset=!profile && receiverRow>0 && r>0 && r<=4 ? ch*.065f*(5-r) : 0;
   if(background[r][c]!=BG){paint.setColor(background[r][c]);canvas.drawRect(xx,yy+offset,xx+cw+.2f,yy+offset+ch+.2f,paint);}
+  if("─│╭╮╰╯".indexOf(chars[r][c])>=0){
+   drawBorder(canvas,r,c,displayRow);
+   continue;
+  }
   if(chars[r][c]=='▲'||chars[r][c]=='▼'){
    drawArrow(canvas,xx+cw/2,yy+ch/2,chars[r][c]=='▲');
    continue;
@@ -455,22 +494,31 @@ final class TerminalView extends View implements InputManager.InputDeviceListene
   for(int r=0;r<(single?split:rows);r++){
    if(chars[r][cols-1]!='╯' && r!=split)continue;
    String line=new String(chars[r]);
-   int shortcut=line.lastIndexOf(" Profiles ");
-   if(r==split && shortcut>=0 && line.contains("Now Playing"))outline(canvas,r,shortcut,10);
+   String label=r==split && line.contains("Now Playing")?" Sites ":" Profiles ";
+   int shortcut=line.indexOf(label);
+   if(shortcut>=0 && (label.equals(" Sites ") || new String(chars[split]).contains("2 Sites")))
+    outline(canvas,r,shortcut,label.length());
   }
  }
  for(int headerRow=0;headerRow<2;headerRow++){if(profile&&headerRow>0)continue;String header=new String(chars[headerRow]);for(String label:new String[]{" Audio Test "," Testing... "," Settings "}){int start=label.isEmpty()?-1:header.indexOf(label);if(start>=0){outline(canvas,headerRow,start,label.length());}}}
+ // Keep the touch targets full size. Scale the artwork toward the outer edges.
+ final float buttonScale=getWidth()>getHeight()?.8f:1f;
  inputBox.setEmpty();
  String header=new String(chars[0]),input=inputLabel(header);
  if(!input.isEmpty()){
   int left=header.indexOf(input);
   inputBox.set(originX+(left-2)*cw,0,originX+(left+input.length()+5)*cw,ch*1.32f);
+  canvas.save();
+  canvas.scale(buttonScale,buttonScale,inputBox.left,inputBox.top);
   drawReceiverButton(canvas,inputBox,input.trim(),baseSize,0);
+  canvas.restore();
  }
  int start=recordColumn(),recordRow=recordRow();
  recBox.setEmpty();
  if(!profile&&start>=0){
   recBox.set(originX+(start-5)*cw,recordRow*ch,originX+(start+7)*cw,(recordRow+1.32f)*ch);
+  canvas.save();
+  canvas.scale(buttonScale,buttonScale,recBox.right,recBox.top);
   drawReceiverButton(canvas,recBox,"Rec",baseSize,foreground[recordRow][start+5]);
   if(recordGesture&&recordEligible&&!recordWasOn&&!recordStarted){
    float fraction=Math.min(1f,(android.os.SystemClock.uptimeMillis()-recordDownAt)/(float)recordHoldMillis);
@@ -478,6 +526,7 @@ final class TerminalView extends View implements InputManager.InputDeviceListene
    canvas.drawLine(recBox.left,recBox.bottom-4,recBox.left+recBox.width()*fraction,recBox.bottom-4,paint);
    postInvalidateDelayed(16);
   }
+  canvas.restore();
  }
  if(pinchGroup>=0 && !textSizeLocked){
   String label=" "+groups[pinchGroup]+" "+Math.round(100*zoom[pinchGroup])+"% ";

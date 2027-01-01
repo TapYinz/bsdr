@@ -1,4 +1,6 @@
-# BSDR for Android
+# BSDR for Android (initial port)
+
+For the current interface, see the [Android guide](README.md).
 
 Development port of BSDR's native terminal receiver to an Android app. The same
 C++ renderer, profile/site setup, aliases and native P25 receiver run in process;

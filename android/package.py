@@ -65,7 +65,7 @@ with zipfile.ZipFile(build/'resources.apk') as source,zipfile.ZipFile(unsigned,'
 subprocess.run(['zipalign','-f','4',str(unsigned),str(build/'aligned.apk')],check=True)
 dist=base/'dist';dist.mkdir(exist_ok=True)
 suffix='-preview' if args.preview else '-unsigned' if args.unsigned else ''
-apk=dist/('BSDR-Android-arm64-beta57'+suffix+'.apk')
+apk=dist/('BSDR-Android-arm64-beta61'+suffix+'.apk')
 if args.unsigned:
  shutil.copyfile(build/'aligned.apk',apk)
 else:

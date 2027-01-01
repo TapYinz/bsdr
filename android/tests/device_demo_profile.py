@@ -11,6 +11,21 @@ def click(label):
             return
     raise AssertionError(label)
 
+def open_sites():
+    s=wait(lambda t,l:'2 Now Playing' in l[t['lowerPanelRow']])
+    header=read()[s['lowerPanelRow']]
+    assert ' Sites ' in header and ' Profiles ' not in header
+    tap(s,header.index(' Sites ')+3,s['lowerPanelRow'])
+    return wait(lambda t,l:'2 Sites' in l[t['lowerPanelRow']] and t['profileField']==-2
+                and any(' Profiles ' in line for line in l))
+
+def open_profiles():
+    s=wait(lambda t,l:len(l)==t['rows'] and any(label in l[t['lowerPanelRow']] for label in ('2 Now Playing','2 Sites')))
+    if '2 Now Playing' in read()[s['lowerPanelRow']]:
+        open_sites()
+    click(' Profiles ')
+    wait(lambda t,l:t['profileField']==-3 and '2 Profiles' in l[t['lowerPanelRow']])
+
 def profile(label):
     s=wait(lambda t,l:t['profileField']==-3 and any(line.startswith('│>') for line in l))
     lines=read()
@@ -44,11 +59,11 @@ if __name__=='__main__':
     click('⚙')
     if any('Show Demo profile' in r and '[Off]' in r for r in read()):toggle(True)
     click(' Close ')
-    click(' Profiles ')
+    open_profiles()
     profile('Demo / simulated')
     dashboard(True)
     print('PASS Demo simulated traffic',flush=True)
-    click(' Profiles ')
+    open_profiles()
     profile('PSERN')
     wait(lambda t,l:any('Profile: PSERN' in r for r in l))
     inp('keyevent','4')
@@ -58,7 +73,7 @@ if __name__=='__main__':
     saved=home/'config/bsdr/settings.tsv'
     assert 'Profile\tPSERN' in saved.read_text()
     before=saved.read_bytes()
-    click(' Profiles ')
+    open_profiles()
     profile('Demo / simulated')
     dashboard(True)
     click('⚙')
@@ -69,7 +84,7 @@ if __name__=='__main__':
     print('PASS restore RF settings on hide',flush=True)
     restart()
     dashboard(False)
-    click(' Profiles ')
+    open_profiles()
     wait(lambda t,l:any('│> PSERN' in r for r in l))
     assert not any('Demo' in r for r in read())
     inp('keyevent','4')
@@ -77,7 +92,7 @@ if __name__=='__main__':
     click('⚙')
     toggle(True)
     click(' Close ')
-    click(' Profiles ')
+    open_profiles()
     profile('Demo / simulated')
     dashboard(True)
     print('PASS hidden after restart, restored in landscape',flush=True)

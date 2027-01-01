@@ -1,16 +1,16 @@
 """Run on an offline preview with test_capture and the bundled PSERN profile."""
-from device_demo_profile import click,profile
+from device_demo_profile import open_profiles,click,profile
 from device_single import rotate,tap,wait,read,inp
 
 def row(lines,text):
     return next(i for i,line in enumerate(lines) if text in line)
 
 def check(mode):
-    click(" Profiles ")
+    open_profiles()
     profile("PSERN")
     s=wait(lambda t,l:len(l)==t['rows'] and 'CONTROL / MHz' in ''.join(l))
     lines=read()
-    header=lines[row(lines,'2 Profiles')]
+    header=lines[row(lines,'2 Sites')]
     assert header.index('Edit') < header.index('? Info') and header[header.index('Edit')+4:header.index('? Info')] in ('  ', ' ─ ')
     heading=row(lines,'SITES BY NAME')
     control=row(lines,'CONTROL / MHz')

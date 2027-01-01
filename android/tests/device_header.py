@@ -1,5 +1,5 @@
 """Exercise the panel 2 header on a fresh test_capture, test_keyboard preview."""
-from device_demo_profile import click,profile,dashboard
+from device_demo_profile import open_profiles,click,profile,dashboard
 from device_single import rotate,read,tap,inp,wait
 
 def header(*labels,field=-2):
@@ -21,7 +21,7 @@ def key(label):
 
 rotate('portrait')
 dashboard(False)
-click(' Profiles ')
+open_profiles()
 profile('Demo / simulated')
 dashboard(True)
 for orientation in ('portrait','landscape'):

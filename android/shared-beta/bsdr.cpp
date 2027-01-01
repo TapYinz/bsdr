@@ -356,7 +356,7 @@ struct Model {
         siteCursor=-1;siteStartPending=false;siteSelected=0;
         if(nativeInput && (profile() || liveSiteSelection()))settings[0].value=chosenControl();
         profileSelectorOpen=false;profileSelectionChanged=true;
-        channelHint=offline?"Tap a site to save / select Input to listen":"Tap a site to listen or scan candidates";return true;
+        channelHint=offline?"Tap to save selection / select Input to listen":"Tap to listen or scan the highlighted site";return true;
     }
     string primaryAction() const {
         if(recalibrationPending || decoderState=="Calibrating")return "Cancel";
@@ -722,7 +722,7 @@ struct View {
 #endif
     array<Rect,2> panels{};
     vector<Hit> hits;
-    optional<Hit> profileShortcut,demoVisibility,textSizeButton;
+    optional<Hit> profileShortcut,siteShortcut,demoVisibility,textSizeButton;
     bool textSizeLocked=false,textSizeRequested=false;
     int aliasFontTop=0,aliasFontBottom=0,aliasLeft=0,aliasCount=0;Rect dashboardEvents{0,0};
     optional<Hit> navigation,audioTestButton,recordingButton,volumeButton,decoderButton,systemEditButton,wizardCancelButton,infoButton,recalibrateButton,audioAccessCancel,audioAccessApply;
@@ -946,7 +946,7 @@ struct View {
         pickerBelow=false;compactReceiverControls=false;canvasSpectrum.clear();spectrumTop=spectrumBottom=0;callHeader=callBottom=callEdge=callCount=0;
 #endif
         recordingOn=m.value("Recording")=="On";
-        Surface s(w,h);editField.reset();textSizeButton.reset();demoVisibility.reset();profileShortcut.reset();aliasLeft=aliasCount=aliasFontTop=aliasFontBottom=0;dashboardEvents={0,0}; hits.clear(); aliasButtons.clear(); siteRows.clear(); profileChoiceRows.clear();wizardSiteRows.clear();systemEditButton.reset();wizardCancelButton.reset(); recalibrateButton.reset(); infoButton.reset(); navigation.reset(); audioTestButton.reset(); recordingButton.reset(); volumeButton.reset(); decoderButton.reset(); cursorShown=false;
+        Surface s(w,h);editField.reset();textSizeButton.reset();demoVisibility.reset();profileShortcut.reset();siteShortcut.reset();aliasLeft=aliasCount=aliasFontTop=aliasFontBottom=0;dashboardEvents={0,0}; hits.clear(); aliasButtons.clear(); siteRows.clear(); profileChoiceRows.clear();wizardSiteRows.clear();systemEditButton.reset();wizardCancelButton.reset(); recalibrateButton.reset(); infoButton.reset(); navigation.reset(); audioTestButton.reset(); recordingButton.reset(); volumeButton.reset(); decoderButton.reset(); cursorShown=false;
 #ifdef BSDR_ANDROID
         const int minimumWidth=56;
 #else
@@ -998,10 +998,10 @@ struct View {
         aliasSplitRow=aliasArea.y;
         s.box(play.y,play.h,m.focus==1,m.touchDashboard?"2 Now Playing":m.infoKind==1?"2 Profile Info":m.infoKind==2?"2 Site Info":m.profileSelectorOpen?"2 Select Profile":m.page==3?"2 Profile Setup":m.page==0?"2 Now Playing":m.page==1?"2 Events":"2 Aliases");
         if(m.touchDashboard){
-            const int profilesX=w<=56?18:20;
-            s.fill(16,play.y,profilesX-16);
-            s.text(profilesX,play.y," Profiles ",accent,background,true);
-            profileShortcut=Hit{profilesX,play.y,10,0};
+            const int sitesX=w<=56?18:20;
+            s.fill(16,play.y,sitesX-16);
+            s.text(sitesX,play.y," Sites ",accent,background,true);
+            siteShortcut=Hit{sitesX,play.y,7,0};
         }
         const int rateRow=portrait?3:2;
         string frameLabel=string(m.demoActive?" DEMO / ":m.offline?" IDLE / ":radio?" RTL / ":" SIM / ")+to_string(fps)+" FPS ";
@@ -1193,7 +1193,7 @@ struct View {
 #ifdef BSDR_ANDROID
         if(m.touchDashboard && m.settingsOpen){
             // Keep the spectrum and gear visible. Translate menu-local targets into screen rows.
-            profileShortcut.reset();decoderButton.reset();volumeButton.reset();hits.clear();
+            siteShortcut.reset();decoderButton.reset();volumeButton.reset();hits.clear();
             auto menu=renderSettings(m,w,h-play.y);
             copy(menu.cells.begin(),menu.cells.end(),s.cells.begin()+play.y*w);
             for(auto& hit:hits)hit.y+=play.y;
@@ -1204,7 +1204,7 @@ struct View {
         }
         if(m.singleMode){
             // Panel 2 belongs to SingleTuner. Never leave hidden trunk controls active.
-            dashboardEvents={0,0};profileShortcut.reset();
+            dashboardEvents={0,0};siteShortcut.reset();
             for(int y=play.y;y<h;y++)s.fill(0,y,w,foreground,background);
             return s;
         }
@@ -1219,7 +1219,7 @@ struct View {
             // Reserve the longest choice so the controls stay under the finger.
             const int holdX=w-9,sortX=holdX-(w<=56?10:15);
             int desired=(w<=56?4:7)+max(3,int(filter.size())+int(m.headerEditing() && m.editor->setting==4));
-            filterStart=max(profileShortcut->x+profileShortcut->w+1,sortX-1-desired);
+            filterStart=max(siteShortcut->x+siteShortcut->w+1,sortX-1-desired);
             headerControl(s,m,4,filterStart,sortX-1,calls.y,filter);
             headerControl(s,m,5,sortX,holdX-1,calls.y,sort);
             headerControl(s,m,9,holdX,w-1,calls.y,hold);
@@ -1338,12 +1338,12 @@ struct View {
         bool compactMenu=profileMenu && profileArea.h<9;
         if(profileMenu){
             for(int y=profileArea.y;y<profileArea.y+profileArea.h;++y)s.fill(0,y,w,foreground,background);
-            s.box(profileArea.y,profileArea.h,true,pickerBelow?"2 Profiles":"1 Profiles");
+            s.box(profileArea.y,profileArea.h,true,siteActions?"2 Sites":pickerBelow?"2 Profiles":"1 Profiles");
             aliasButtons.clear();
             if(pickerBelow){
                 // Hide the dashboard's Canvas overlays and touch targets under the list.
                 callHeader=callBottom=callEdge=callCount=aliasFontTop=aliasFontBottom=0;
-                dashboardEvents={0,0};profileShortcut.reset();
+                dashboardEvents={0,0};siteShortcut.reset();
             }else{
                 canvasSpectrum.clear();spectrumTop=spectrumBottom=0;
                 navigation.reset();recordingButton.reset();volumeButton.reset();decoderButton.reset();audioTestButton.reset();
@@ -1385,6 +1385,7 @@ struct View {
                 string metadata="System: "+profile->system+" / "+profile->category+" / P25";
                 s.text(3,profileArea.y+2,metadata.substr(0,static_cast<size_t>(w-6)),dim);
                 s.text(3,profileArea.y+3,"SITES BY NAME",dim,background,true);
+                if(pickerBelow)s.text(17,profileArea.y+3,"/ Swipe, then tap to confirm",dim);
                 const auto& sites=m.sites();
                 const int selected=clamp(m.highlightedSite(),0,static_cast<int>(sites.size())-1);
                 const auto& site=sites[selected];
@@ -1448,7 +1449,7 @@ struct View {
                 }
             } else {
                 s.text(3,profileArea.y+3,"Select a manual listening profile.",foreground);
-                s.text(3,profileArea.y+5,"Select profiles > + New profile to begin.",accent);
+                s.text(3,profileArea.y+5,"Tap Profiles, then + New profile to begin.",accent);
                 s.text(3,profileArea.y+6,"Enter controls in MHz and talkgroups as decimal IDs.",dim);
                 s.text(3,profileArea.y+8,"Enable aliases, then press Start to listen.",dim);
             }
@@ -1491,11 +1492,22 @@ struct View {
             infoButton=Hit{bx,profileArea.y,static_cast<int>(button.size()),0};
             if(m.nativeInput && !m.offline && !m.infoKind && !m.profileSelectorOpen) {
                 string label=" Recalibrate ";int rx=left-static_cast<int>(label.size())-gap;
-                if(siteActions)receiverAction(rx-14-gap,profileArea.y);
+                if(siteActions){
+                    left=rx-14-gap;
+                    receiverAction(left,profileArea.y);
+                }
                 bool available=m.profile() && !m.recalibrationPending && m.decoderState!="Calibrating";
                 s.text(rx,profileArea.y,label,available?accent:dim,background,true);
                 s.put(rx+3,profileArea.y,"c",available?gold:dim,background,true,true);
                 recalibrateButton=Hit{rx,profileArea.y,static_cast<int>(label.size()),0};
+            }
+            if(siteActions){
+                // Use the bottom border when live controls fill the portrait header.
+                const string label=" Profiles ";
+                const bool fits=left>12+static_cast<int>(label.size());
+                const int row=profileArea.y+(fits?0:profileArea.h-1);
+                s.text(12,row,label,accent,background,true);
+                profileShortcut=Hit{12,row,static_cast<int>(label.size()),0};
             }
         }
         if(m.wizard.active) {
@@ -2213,7 +2225,7 @@ int main(int argc,char** argv) {
             #else
             if(multi)radio=make_unique<bsdr_multi::MultiReceiver>(config,multiIq);else radio=make_unique<NativeReceiver>(config); decoder=static_cast<NativeReceiver*>(radio.get());
             #endif
-            simulation.log(offline?"Select an input device or open Profiles":"Native receiver ready / Enter "+model.primaryAction(),2);
+            simulation.log(offline?"Select an input device or open Sites":"Native receiver ready / Enter "+model.primaryAction(),2);
 #else
             throw runtime_error("Native decoder is not linked. Build with beta/native/build.sh");
 #endif
@@ -2755,6 +2767,11 @@ int main(int argc,char** argv) {
                         }
                         if(menuHit(view.textSizeButton)){view.textSizeRequested=true;continue;}
                         if(menuHit(view.demoVisibility)){model.demoVisibilityRequested=true;continue;}
+                        if(menuHit(view.siteShortcut)){
+                            model.page=3;model.focus=1;model.siteCursor=-1;
+                            model.eventsExpanded=false;model.aliasFocus=false;
+                            continue;
+                        }
                         if(menuHit(view.profileShortcut)){model.begin(14);continue;}
                         if(view.systemEditButton && y==view.systemEditButton->y && x>=view.systemEditButton->x && x<view.systemEditButton->x+view.systemEditButton->w){model.key("\\");continue;}
                         bool profileClicked=false;for(const auto& hit:view.profileChoiceRows)if(y==hit.y && x>=hit.x && x<hit.x+hit.w){model.profileSelectorIndex=static_cast<int>(hit.setting);model.key("enter");profileClicked=true;break;}if(profileClicked)continue;
@@ -2764,15 +2781,18 @@ int main(int argc,char** argv) {
                         if(view.audioTestButton && y==view.audioTestButton->y && x>=view.audioTestButton->x && x<view.audioTestButton->x+view.audioTestButton->w) {model.key("f10");continue;}
                         if(view.navigation && y==view.navigation->y && x>=view.navigation->x && x<view.navigation->x+view.navigation->w) {model.key("f9");continue;}
                         if(view.infoButton && y==view.infoButton->y && x>=view.infoButton->x && x<view.infoButton->x+view.infoButton->w) {model.key(model.infoKind?"escape":"?");continue;}
-                        // In panel 2 a tap confirms the swipe highlight, even over a different row.
-                        if(view.pickerBelow && model.profileSelectorOpen && !model.settingsOpen && !model.infoKind) {
-                            const auto& panel=view.panels[1];
-                            if(y>=panel.y && y<panel.y+panel.h) {
-                                model.key("enter");
+                        if(menuHit(view.recalibrateButton)){model.key("c");continue;}
+                        // Explicit controls above take priority over confirming the highlighted row.
+                        const auto& panel=view.panels[1];
+                        if(view.pickerBelow && !model.settingsOpen && !model.infoKind &&
+                           y>=panel.y && y<panel.y+panel.h){
+                            if(model.profileSelectorOpen){model.key("enter");continue;}
+                            if(model.page==3 && !model.sites().empty()){
+                                // Enter can toggle reception. A site tap must use the selected-site path.
+                                model.tapSite(clamp(model.highlightedSite(),0,int(model.sites().size())-1));
                                 continue;
                             }
                         }
-                        if(view.recalibrateButton && y==view.recalibrateButton->y && x>=view.recalibrateButton->x && x<view.recalibrateButton->x+view.recalibrateButton->w) {model.key("c");continue;}
                         bool siteClicked=false;
                         for(const auto& hit:view.siteRows)if(y==hit.y && x>=hit.x && x<hit.x+hit.w) {
                             model.tapSite(static_cast<int>(hit.setting));siteClicked=true;break;
