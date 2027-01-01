@@ -11,7 +11,8 @@ def check(mode):
     s=wait(lambda t,l:len(l)==t['rows'] and 'CONTROL / MHz' in ''.join(l))
     lines=read()
     header=lines[row(lines,'2 Sites')]
-    assert header.index('Edit') < header.index('? Info') and header[header.index('Edit')+4:header.index('? Info')] in ('  ', ' ─ ')
+    assert header.index(' Profiles ') < header.index('Edit') and '? Info' not in header
+    assert lines[row(lines,'? Info')].startswith('╰')
     heading=row(lines,'SITES BY NAME')
     control=row(lines,'CONTROL / MHz')
     last=row(lines,'South King')

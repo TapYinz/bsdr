@@ -1481,10 +1481,8 @@ struct View {
         if(m.page==3) {
             int gap=w<=56?0:1;
             string button=m.infoKind?" Esc Back ":" ? Info ";int bx=w-static_cast<int>(button.size())-1-gap;
-            // Android uses a 96-column grid in landscape and 56 in portrait.
-            const bool footerInfo=siteActions && w==96;
-            const int infoRow=profileArea.y+(footerInfo?profileArea.h-1:0);
-            int left=footerInfo?w-1:bx;
+            const int infoRow=profileArea.y+(siteActions?profileArea.h-1:0);
+            int left=siteActions?w-1:bx;
             if(m.combinedListening && !m.profileSelectorOpen && !m.infoKind && !m.wizard.active){
                 string edit=" Edit ";left-=static_cast<int>(edit.size())+gap;
                 s.text(left,profileArea.y,edit,accent,background,true);
@@ -1505,12 +1503,11 @@ struct View {
                 recalibrateButton=Hit{rx,profileArea.y,static_cast<int>(label.size()),0};
             }
             if(siteActions){
-                // Use the bottom border when live controls fill the portrait header.
+                // Reserve the same header slot even when the RTL controls appear.
                 const string label=" Profiles ";
-                const bool fits=left>12+static_cast<int>(label.size());
-                const int row=profileArea.y+(fits?0:profileArea.h-1);
-                s.text(12,row,label,accent,background,true);
-                profileShortcut=Hit{12,row,static_cast<int>(label.size()),0};
+                const int x=w<=56?11:12;
+                s.text(x,profileArea.y,label,accent,background,true);
+                profileShortcut=Hit{x,profileArea.y,static_cast<int>(label.size()),0};
             }
         }
         if(m.wizard.active) {
@@ -1969,10 +1966,10 @@ static void selfTest() {
             view.render(live,sim,width,width==56?59:21);
             assert(view.decoderButton && view.recalibrateButton && view.systemEditButton && view.infoButton && view.profileShortcut);
             const auto& panel=view.panels[1];
-            assert(view.infoButton->y==panel.y+(width==96?panel.h-1:0));
-            if(width==96)assert(view.profileShortcut->y==panel.y && view.profileShortcut->x+view.profileShortcut->w<view.decoderButton->x);
+            assert(view.infoButton->y==panel.y+panel.h-1);
+            assert(view.profileShortcut->y==panel.y && view.profileShortcut->x+view.profileShortcut->w<view.decoderButton->x);
             assert(view.decoderButton->y==view.recalibrateButton->y && view.decoderButton->x>=14);
-            assert(view.decoderButton->x+14<=view.recalibrateButton->x && view.recalibrateButton->x+13<=view.systemEditButton->x && view.systemEditButton->x+6<=(width==96?width-1:view.infoButton->x));
+            assert(view.decoderButton->x+14<=view.recalibrateButton->x && view.recalibrateButton->x+13<=view.systemEditButton->x && view.systemEditButton->x+6<=width-1);
         }
         live.tapSite(0);assert(live.page==0 && live.siteStartPending && !live.stopForSelection);
         live.siteStartPending=false;live.decoderState="Running";

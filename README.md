@@ -4,8 +4,8 @@
 <h1 align="center">BSDR</h1>
 <p align="center"><strong>A software-defined radio for Android and the Linux terminal</strong></p>
 <p align="center">
-  <a href="https://github.com/TapYinz/bsdr/releases/download/android-beta65/BSDR-Android-arm64-beta65.apk"><strong>Download Android beta65 ↓</strong></a> ·
-  <a href="https://github.com/TapYinz/bsdr/releases/tag/android-beta65">Release notes &amp; checksums</a> ·
+  <a href="https://github.com/TapYinz/bsdr/releases/download/android-beta66/BSDR-Android-arm64-beta66.apk"><strong>Download Android beta66 ↓</strong></a> ·
+  <a href="https://github.com/TapYinz/bsdr/releases/tag/android-beta66">Release notes &amp; checksums</a> ·
   <a href="android/README.md">Android guide</a> ·
   <a href="docs/bsdr-native.txt">Linux guide</a>
 </p>
@@ -16,13 +16,13 @@ Follow P25 trunked calls with an RTL-SDR. Watch the spectrum, see who's talking 
   <a href="Img/screenshots/android/now-landscape.png"><img src="Img/screenshots/android/now-landscape.png" width="81%" alt="BSDR Android in landscape with simulated P25 calls beside the alias list"></a>
   <a href="Img/screenshots/android/now-portrait.png"><img src="Img/screenshots/android/now-portrait.png" width="16.4%" alt="BSDR Android in portrait with simulated calls above the alias list"></a>
 </p>
-<p align="center"><em>Android beta65 · Simulated traffic · <a href="docs/screenshots.md">Android and Linux screenshots</a></em></p>
+<p align="center"><em>Android beta66 · Simulated traffic · <a href="docs/screenshots.md">Android and Linux screenshots</a></em></p>
 
-## What’s new in Android beta65
+## What’s new in Android beta66
+
+**Profiles** now stays beside **Sites** in portrait and landscape, even when Start and Recalibrate appear. **Info** is at the bottom right of the Sites panel.
 
 Tap the receiver once under **Input**. BSDR uses existing USB permission first. If it needs access, it tries to remember that receiver through Magisk. **Approving Magisk grants broad root access.** You can deny it and use Android’s USB prompt instead. See [USB access](android/README.md#usb-access).
-
-In landscape, **Profiles** stays beside the **Sites** title and **Info** moves to the bottom right of the panel.
 
 ## Try it without a radio
 
@@ -45,7 +45,7 @@ Demo simulates call activity without live reception. Android Demo has no voice a
 | [Record a session](android/RECORDING.md) | Hold **Rec** until the dot turns red. Tap again to save the WAV audio and matching `.bsdr` timeline. |
 | [Replay a call](android/RECORDING.md) | Stop recording and reception, choose **Input → Playback** and tap a recording. Press **Play** or tap an event to jump to it. **Back** returns to the list. |
 
-**Beta status** · The Android interface was tested on a OnePlus 7T running Android 16. [Beta65 checks](android/releases/beta65.json) covered USB permission fallback in both orientations. The root helper was tested separately. In-app Magisk approval and live reception remain unverified for this build. TETRA decoding was removed from the Android APK in beta56.
+**Beta status** · The Android interface was tested on a OnePlus 7T running Android 16. [Beta66 checks](android/releases/beta66.json) covered the receiver controls, Sites navigation and selection in both orientations. In-app Magisk approval and live reception remain unverified for this build. TETRA decoding was removed from the Android APK in beta56.
 
 ## Build and configure
 

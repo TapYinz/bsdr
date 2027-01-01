@@ -1,6 +1,6 @@
 # BSDR for Android
 
-[Download Android beta65](https://github.com/TapYinz/bsdr/releases/tag/android-beta65) and select **BSDR-Android-arm64-beta65.apk**. The release includes checksums, the project snapshot, and the decoder sources.
+[Download Android beta66](https://github.com/TapYinz/bsdr/releases/tag/android-beta66) and select **BSDR-Android-arm64-beta66.apk**. The release includes checksums, the project snapshot, and the decoder sources.
 
 This development prerelease runs on Android 9 or newer (API 28+) on 64-bit ARM devices. The app uses the existing development certificate with debugging disabled. Install over a compatible earlier build to preserve settings. Back up your profiles before uninstalling.
 
@@ -10,7 +10,7 @@ Stop recording and reception before opening **Input → Playback**. It lists rec
   <a href="../Img/screenshots/android/now-landscape.png"><img src="../Img/screenshots/android/now-landscape.png" width="81%" alt="BSDR Android in landscape with simulated P25 calls beside the alias list"></a>
   <a href="../Img/screenshots/android/now-portrait.png"><img src="../Img/screenshots/android/now-portrait.png" width="16.4%" alt="BSDR Android in portrait with simulated calls above the alias list"></a>
 </p>
-<p align="center"><em>Android beta65 · Simulated traffic · <a href="../docs/screenshots.md">Android and Linux screenshots</a></em></p>
+<p align="center"><em>Android beta66 · Simulated traffic · <a href="../docs/screenshots.md">Android and Linux screenshots</a></em></p>
 
 ## USB access
 
@@ -21,7 +21,7 @@ Root is optional. Deny the request to use the ordinary Android USB dialog. BSDR 
 ## Start listening
 
 1. Connect a supported RTL-SDR and antenna. Tap **Input** to refresh the device list, choose the receiver, and grant USB permission if asked.
-2. Tap **Sites** in the **Now Playing** header. To change systems, open **Profiles**, swipe to highlight a profile and tap to confirm it. In landscape, **Profiles** is beside the **Sites** title and **Info** is at the bottom right.
+2. Tap **Sites** in the **Now Playing** header. To change systems, open **Profiles**, swipe to highlight a profile and tap to confirm it. In both orientations, **Profiles** is beside the **Sites** title and **Info** is at the bottom right.
 3. Under **Sites by name**, swipe to highlight a site. Tap the list or details to confirm the highlighted site and return to **Now Playing**. Even a tap on a different row confirms the highlight. The receiver uses a saved control channel or scans candidates. Offline, the app saves your choice.
 4. Tap **[Muted]** or **[Unmuted]** in Aliases to change listening preferences. Swipe vertically on the spectrum for volume. The gear opens Settings for gain, squelch, text size lock, and Demo visibility.
 
@@ -30,7 +30,7 @@ For simulated calls without a receiver, select **Sites → Profiles → Demo / s
 - [Single-frequency tuning and bookmarks](SINGLE.md)
 - [Recording and synchronized playback](RECORDING.md)
 - [Build instructions](BUILDING.md)
-- [Package identity and verification](releases/beta65.json)
+- [Package identity and verification](releases/beta66.json)
 - [Licensing and outstanding issues](../LICENSING.md)
 
-The beta65 preview passed the native self-test and Android USB permission fallback checks in both orientations on a OnePlus 7T. The privileged helper saved access for the intended app and rejected a different app ID. In-app Magisk approval, live reception and other devices remain unverified. See the [historical beta24 guide](BETA24.md) for the earlier interface.
+The beta66 preview passed the native self-test and Sites navigation and selection checks in both orientations on a OnePlus 7T. The native self-test checked the layout with receiver controls enabled. In-app Magisk approval, live reception and other devices remain unverified. See the [historical beta24 guide](BETA24.md) for the earlier interface.

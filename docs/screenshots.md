@@ -1,8 +1,8 @@
 # BSDR screenshots
 
-## Android beta65
+## Android beta66
 
-Captured on a OnePlus 7T using the beta65 preview and **Demo / simulated**. The calls, spectrum and events are simulated. Select an image to see it at full resolution.
+Captured on a OnePlus 7T using the beta66 preview and **Demo / simulated**. The calls, spectrum and events are simulated. Select an image to see it at full resolution.
 
 ### Landscape
 

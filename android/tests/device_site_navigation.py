@@ -35,7 +35,7 @@ for mode in ('portrait','landscape'):
     header=s['lowerPanelRow']
     footer=next(i for i in range(header+1,len(lines)) if lines[i].startswith('╰'))
     assert ' Profiles ' in lines[header]
-    assert '? Info' in lines[footer if mode=='landscape' else header]
+    assert '? Info' in lines[footer] and ' Profiles ' not in lines[footer]
     capture('sites-'+mode)
     click('? Info')
     wait(lambda t,l:'Esc Back' in l[t['lowerPanelRow']])
