@@ -1,0 +1,32 @@
+{
+  "version": "Android beta65 preview",
+  "device": "OnePlus 7T",
+  "mode": "Demo / simulated",
+  "capture": "Android screencap, original PNG files",
+  "images": [
+    {
+      "file": "events-landscape.png",
+      "width": 2400,
+      "height": 1080,
+      "sha256": "462ec8679a0a55fcbe8710b5e2cf2ba7d4e4c9fa6d6759f9cc7c1cb06675d2f7"
+    },
+    {
+      "file": "events-portrait.png",
+      "width": 1080,
+      "height": 2400,
+      "sha256": "2cecbffd361f3df426f89e365bd0298a30373266c822abf31ce0a9e0a013c250"
+    },
+    {
+      "file": "now-landscape.png",
+      "width": 2400,
+      "height": 1080,
+      "sha256": "9f1cc70ec3f9688461cc82e84840eed7911445ccf9a9cca15607a1f91749943b"
+    },
+    {
+      "file": "now-portrait.png",
+      "width": 1080,
+      "height": 2400,
+      "sha256": "fe4437c1ea81f53641bf678f1296d724699f7a0be6d986f4f2c8d488ab00f77c"
+    }
+  ]
+}

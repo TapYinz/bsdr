@@ -6,6 +6,12 @@ This development prerelease runs on Android 9 or newer (API 28+) on 64-bit ARM d
 
 Stop recording and reception before opening **Input → Playback**. It lists recordings in panel 2, newest first. Tap a recording to open the player. Back returns to the selected row. Tuning, bookmarks and exit confirmation also use panel 2. Android handles USB permissions and the export file picker.
 
+<p align="center">
+  <a href="../Img/screenshots/android/now-landscape.png"><img src="../Img/screenshots/android/now-landscape.png" width="81%" alt="BSDR Android in landscape with simulated P25 calls beside the alias list"></a>
+  <a href="../Img/screenshots/android/now-portrait.png"><img src="../Img/screenshots/android/now-portrait.png" width="16.4%" alt="BSDR Android in portrait with simulated calls above the alias list"></a>
+</p>
+<p align="center"><em>Android beta65 · Simulated traffic · <a href="../docs/screenshots.md">Android and Linux screenshots</a></em></p>
+
 ## USB access
 
 Select the RTL-SDR under **Input**. If Android already allows access, BSDR connects immediately. Otherwise, the installed app tries to save access for this receiver through the system’s root manager. **Magisk approval gives BSDR broad root access.** The helper uses it to ask Android to remember the receiver. The root manager can retain its own approval independently of Android’s USB grant.

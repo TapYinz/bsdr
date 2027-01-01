@@ -12,9 +12,11 @@
 
 Follow P25 trunked calls with an RTL-SDR. Watch the spectrum, see who's talking in **Now Playing**, and give talkgroups names you recognize. On Android, you can also tune a single frequency and replay recorded calls alongside their events.
 
-[![BSDR Linux terminal showing the spectrum and simulated P25 calls in Now Playing](Img/screenshots/02-now-playing.png)](docs/screenshots.md)
-
-<p align="center"><em>Linux terminal · Simulated traffic · <a href="docs/screenshots.md">Explore all 10 screens</a></em></p>
+<p align="center">
+  <a href="Img/screenshots/android/now-landscape.png"><img src="Img/screenshots/android/now-landscape.png" width="81%" alt="BSDR Android in landscape with simulated P25 calls beside the alias list"></a>
+  <a href="Img/screenshots/android/now-portrait.png"><img src="Img/screenshots/android/now-portrait.png" width="16.4%" alt="BSDR Android in portrait with simulated calls above the alias list"></a>
+</p>
+<p align="center"><em>Android beta65 · Simulated traffic · <a href="docs/screenshots.md">Android and Linux screenshots</a></em></p>
 
 ## What’s new in Android beta65
 
