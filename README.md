@@ -16,6 +16,12 @@ Follow P25 trunked calls with an RTL-SDR. Watch the spectrum, see who's talking 
 
 <p align="center"><em>Linux terminal · Simulated traffic · <a href="docs/screenshots.md">Explore all 10 screens</a></em></p>
 
+## What’s new in Android beta61
+
+Since [beta57](https://github.com/TapYinz/bsdr/releases/tag/android-beta57), **Sites** has moved to the **Now Playing** header. Open it to return to your saved site or choose **Profiles** to switch systems. Swipe to move the highlight. Tapping anywhere in the list confirms the highlighted site, even if you tap a different row.
+
+In landscape, **Input** and **Rec** look smaller but keep their full touch areas. Panel borders now join continuously in portrait and landscape.
+
 ## Try it without a radio
 
 | Platform | What you need | Start the demo |
@@ -35,7 +41,7 @@ Demo simulates call activity without live reception. Android Demo has no voice a
 | --- | --- |
 | [Tune one frequency](android/SINGLE.md) | Choose **Input → Single**, select the receiver, pick AM, FM or NFM and enter a frequency. Tap **Enter Start**. Save favorites as bookmarks. |
 | [Record a session](android/RECORDING.md) | Hold **Rec** until the dot turns red. Tap again to save the WAV audio and matching `.bsdr` timeline. |
-| [Replay a call](android/RECORDING.md) | Stop reception, choose **Input → Playback** and tap a recording. Press **Play** or tap an event to jump to it. **Back** returns to the list. |
+| [Replay a call](android/RECORDING.md) | Stop recording and reception, choose **Input → Playback** and tap a recording. Press **Play** or tap an event to jump to it. **Back** returns to the list. |
 
 **Beta status** · The Android interface was tested on a OnePlus 7T running Android 16. [Beta61 checks](android/releases/beta61.json) covered offline Sites navigation and panel borders in portrait and landscape. Live reception was not retested for this build. TETRA decoding was removed from the Android APK in beta56.
 
