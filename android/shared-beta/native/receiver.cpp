@@ -152,7 +152,9 @@ void NativeReceiver::update(const std::string& frequency,const std::string&,cons
     if(retryAt.time_since_epoch().count()==0)retryAt=now+std::chrono::seconds(3);
     if(now<retryAt)return;
     if(worker.joinable())worker.join();
-    config.frequency=frequency;config.gain=gain;serial=0;ready=false;running=true;retryAt={};
+    // A temporary scan fallback has no saved frequency. Retry the current tune.
+    if(!frequency.empty())config.frequency=frequency;
+    config.gain=gain;serial=0;ready=false;running=true;retryAt={};
     worker=std::thread([this]{run();});
     message="Retrying native RTL-SDR input";
 }

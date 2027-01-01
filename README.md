@@ -4,8 +4,8 @@
 <h1 align="center">BSDR</h1>
 <p align="center"><strong>A software-defined radio for Android and the Linux terminal</strong></p>
 <p align="center">
-  <a href="https://github.com/TapYinz/bsdr/releases/download/android-beta66/BSDR-Android-arm64-beta66.apk"><strong>Download Android beta66 ↓</strong></a> ·
-  <a href="https://github.com/TapYinz/bsdr/releases/tag/android-beta66">Release notes &amp; checksums</a> ·
+  <a href="https://github.com/TapYinz/bsdr/releases/download/android-beta67/BSDR-Android-arm64-beta67.apk"><strong>Download Android beta67 ↓</strong></a> ·
+  <a href="https://github.com/TapYinz/bsdr/releases/tag/android-beta67">Release notes &amp; checksums</a> ·
   <a href="android/README.md">Android guide</a> ·
   <a href="docs/bsdr-native.txt">Linux guide</a>
 </p>
@@ -18,9 +18,9 @@ Follow P25 trunked calls with an RTL-SDR. Watch the spectrum, see who's talking 
 </p>
 <p align="center"><em>Android beta66 · Simulated traffic · <a href="docs/screenshots.md">Android and Linux screenshots</a></em></p>
 
-## What’s new in Android beta66
+## What’s new in Android beta67
 
-**Profiles** now stays beside **Sites** in portrait and landscape, even when Start and Recalibrate appear. **Info** is at the bottom right of the Sites panel.
+Confirm a site or choose **Recalibrate** to return to **Now Playing**. BSDR resumes decoding automatically after the scan. If no control channel is verified, it tries the saved or configured channel, then falls back to the first listed candidate without saving it.
 
 Tap the receiver once under **Input**. BSDR uses existing USB permission first. If it needs access, it tries to remember that receiver through Magisk. **Approving Magisk grants broad root access.** You can deny it and use Android’s USB prompt instead. See [USB access](android/README.md#usb-access).
 
@@ -45,7 +45,7 @@ Demo simulates call activity without live reception. Android Demo has no voice a
 | [Record a session](android/RECORDING.md) | Hold **Rec** until the dot turns red. Tap again to save the WAV audio and matching `.bsdr` timeline. |
 | [Replay a call](android/RECORDING.md) | Stop recording and reception, choose **Input → Playback** and tap a recording. Press **Play** or tap an event to jump to it. **Back** returns to the list. |
 
-**Beta status** · The Android interface was tested on a OnePlus 7T running Android 16. [Beta66 checks](android/releases/beta66.json) covered the receiver controls, Sites navigation and selection in both orientations. In-app Magisk approval and live reception remain unverified for this build. TETRA decoding was removed from the Android APK in beta56.
+**Beta status** · [Beta67](android/releases/beta67.json) passed packaging and installation checks. Runtime and live reception checks are pending. TETRA decoding was removed from the Android APK in beta56.
 
 ## Build and configure
 

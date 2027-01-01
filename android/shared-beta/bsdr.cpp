@@ -253,10 +253,22 @@ struct Model {
     bool siteStartPending=false,stopForSelection=false;
     bool liveSiteSelection() const {return touchDashboard && nativeInput && !offline && !externalInput && !replayInput && !singleMode;}
     int highlightedSite() const {return siteCursor<0?siteSelected:siteCursor;}
+    void showNowPlaying() {
+        page=0;focus=1;aliasFocus=false;eventsExpanded=false;
+    }
+    // Only a verified result is saved. A temporary tune lets control recovery
+    // keep listening when the scan found no usable P25 frames.
+    string playbackAfterScan(const string& result) const {
+        if(!result.empty() || !liveSiteSelection())return result;
+        const auto saved=chosenControl();
+        if(!saved.empty())return saved;
+        const auto* site=selectedSite();
+        return site && !site->controls.empty()?site->controls.front():string{};
+    }
     void tapSite(int index) {
         focus=1;
         if(!liveSiteSelection() && !(touchDashboard && offline && !demoActive)){previewSite(index);return;}
-        page=0;aliasFocus=false;eventsExpanded=false;
+        showNowPlaying();
         if(offline){previewSite(index);profileLoadRequested=true;return;}
         siteCursor=-1;
         if(configurationBusy() && index==siteSelected && decoderState!="Stopping" && !profileSelectionChanged)return;
@@ -375,6 +387,9 @@ struct Model {
             if(profiles.empty())profileSelectorIndex=static_cast<int>(settings[14].choices.size())+int(demoVisible);
             channelHint="Choose a profile or + New profile / Enter Select";
             return true;
+        }
+        if(action=="Start" && liveSiteSelection() && page==3 && selectedSite() && !profileSelectorOpen && !infoKind){
+            tapSite(highlightedSite());return true;
         }
         decoderToggleRequested=true;return true;
     }
@@ -533,8 +548,14 @@ struct Model {
         if(key=="left" || key=="right") { turnPage(key=="right"?1:-1); return true; }
         if(!settingsOpen && focus==0 && (key=="up" || key=="down")) {volumeDelta+=key=="up"?5:-5;return true;}
         if(page==3 && !settingsOpen) {
-            if(key=="c" && nativeInput && !offline) {recalibrateRequested=true;return true;}
+            if(key=="c" && nativeInput && !offline) {
+                if(liveSiteSelection() && decoderState!="Calibrating" && !recalibrationPending && siteCursor>=0){
+                    siteSelected=siteCursor;siteCursor=-1;settings[0].value=chosenControl();
+                }
+                recalibrateRequested=true;return true;
+            }
             if(key=="enter") {
+                if(liveSiteSelection() && selectedSite()){tapSite(highlightedSite());return true;}
                 if(siteCursor>=0 && siteCursor!=siteSelected){tapSite(siteCursor);return true;}
                 if(touchDashboard && nativeInput && !offline)return activatePrimary();
                 profileLoadRequested=true;return true;
@@ -1971,6 +1992,16 @@ static void selfTest() {
             assert(view.decoderButton->y==view.recalibrateButton->y && view.decoderButton->x>=14);
             assert(view.decoderButton->x+14<=view.recalibrateButton->x && view.recalibrateButton->x+13<=view.systemEditButton->x && view.systemEditButton->x+6<=width-1);
         }
+        assert(live.playbackAfterScan("852.0")=="852.0" && live.playbackAfterScan("")=="851.0");
+        {Model scan=live;scan.profiles[0].sites[0].start.clear();
+         assert(scan.chosenControl().empty() && scan.playbackAfterScan("")=="851.0" && scan.controlChoices.empty());
+         assert(scan.activatePrimary() && scan.page==0 && scan.siteStartPending);
+         scan.page=3;scan.siteStartPending=false;scan.decoderState="Running";
+         assert(scan.key("enter") && scan.page==0 && !scan.decoderToggleRequested && !scan.stopForSelection);
+         scan.page=3;scan.key("down");scan.key("c");
+         assert(scan.siteSelected==1 && scan.recalibrateRequested && scan.playbackAfterScan("")=="853.0");
+         scan.showNowPlaying();assert(scan.page==0 && scan.focus==1 && !scan.aliasFocus);
+        }
         live.tapSite(0);assert(live.page==0 && live.siteStartPending && !live.stopForSelection);
         live.siteStartPending=false;live.decoderState="Running";
         live.page=3;live.tapSite(0);assert(live.page==0 && !live.stopForSelection && !live.siteStartPending);
@@ -2476,36 +2507,46 @@ int main(int argc,char** argv) {
                 else {
                     recalibrationProfile=model.profile();recalibrationSite=model.selectedSite();
                     auto state=decoder->decoderState();
-                    calibrationResume=state=="Running" || state=="Starting";
+                    const bool wasRunning=state=="Running" || state=="Starting";
+                    calibrationResume=model.liveSiteSelection() || wasRunning;
                     model.recalibrationPending=true;
                     model.channelHint="Stopping receiver for recalibration / Enter Cancel";
-                    if(calibrationResume)decoder->requestStop();
+                    if(wasRunning)decoder->requestStop();
                 }
             }
             if(model.recalibrationPending && decoder && decoder->finished()) {
                 calibrationKey=controlChoiceKey(*recalibrationProfile,*recalibrationSite);calibrationSite=recalibrationSite->name;
                 calibrationForced=true;
                 if(decoder->beginCalibration(recalibrationSite->controls,model.calibrationSeconds(),model.value("Gain"),model.value("Squelch"))) {
-                    model.recalibrationPending=false;model.page=3;model.focus=1;
+                    model.recalibrationPending=false;
+                    if(model.liveSiteSelection()){
+                        if(model.page==3 && !model.infoKind && !model.profileSelectorOpen)model.showNowPlaying();
+                    }else {model.page=3;model.focus=1;}
                     model.channelHint="Recalibrating all candidates / Enter Cancel / saved choice retained until success";
                     simulation.log("Recalibrating "+recalibrationProfile->system+" / "+recalibrationSite->name,2);
                 } else {model.recalibrationPending=false;calibrationForced=false;model.channelHint="Could not start recalibration / previous choice retained";}
             }
             if(decoder)if(auto result=decoder->takeCalibrationResult()) {
                 for(const auto& score:decoder->controlScores())simulation.log("Calibration "+score.frequency+" MHz / "+to_string(score.observations)+" valid observations / "+to_string(score.good)+" good / "+to_string(score.bad)+" bad",2);
+                const string playback=model.playbackAfterScan(*result);
                 if(result->empty()) {
                     model.channelHint=calibrationForced?"Recalibration failed / no valid P25 control / previous choice retained":"Calibration failed / no valid P25 control found / Enter retry";
                     model.settings[0].value=calibrationForced?model.chosenControl():"";saveSettings();
+                    if(!playback.empty())model.channelHint="No valid control / listening on "+playback+" MHz";
                     simulation.log(model.channelHint,4);
                 } else {
                     model.controlChoices[calibrationKey]=*result;model.controlNotes[calibrationKey]=*result+(calibrationForced?"\trecalibrated":"\tcalibrated");saveControls();
                     model.settings[0].value=*result;saveSettings();
                     model.channelHint="Calibrated "+calibrationSite+" / "+*result+" MHz";
                     simulation.log(model.channelHint,2);
-                    if(!calibrationForced || calibrationResume)
-                        decoder->toggle(*result,model.value("Gain"),model.value("Squelch"),stoi(model.value("Volume")),model.value("Mute")=="On");
-                    else model.channelHint+=" / stopped / Enter Start";
                 }
+                if(model.liveSiteSelection() && model.page==3 && !model.infoKind && !model.profileSelectorOpen)
+                    model.showNowPlaying();
+                // A Cancel tap on the final scan frame must not become a new Start.
+                if(model.decoderToggleRequested)model.decoderToggleRequested=false;
+                else if(!playback.empty() && (!calibrationForced || calibrationResume) && decoder->finished())
+                    decoder->toggle(playback,model.value("Gain"),model.value("Squelch"),stoi(model.value("Volume")),model.value("Mute")=="On");
+                else if(!result->empty())model.channelHint+=" / stopped / Enter Start";
                 calibrationForced=false;calibrationResume=true;
                 calibrationKey.clear();calibrationSite.clear();
             }
