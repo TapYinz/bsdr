@@ -875,6 +875,7 @@ final class TerminalView extends View implements InputManager.InputDeviceListene
      tuner.touch(event,lowerPanelStart()*ch,nativePanelMenu()))return true;
   if(menuItems!=null&&action==MotionEvent.ACTION_DOWN){menuDownY=py;menuDownX=px;menuDownSelection=menuSelected;menuDragged=false;cancelRecordingHold();recordGesture=false;}
   if(menuItems!=null){
+   if(action==MotionEvent.ACTION_POINTER_DOWN)menuDragged=true;
    if(action==MotionEvent.ACTION_MOVE || action==MotionEvent.ACTION_UP){
     float travel=Math.abs(px-menuDownX)>Math.abs(py-menuDownY)?(menuDownX-px)*ch/Math.max(ch,tilePitch*.6f):py-menuDownY;
     if(Math.abs(travel)>ch*.35f)menuDragged=true;
@@ -883,7 +884,10 @@ final class TerminalView extends View implements InputManager.InputDeviceListene
      menuSelected=Math.max(0,Math.min(menuItems.length-1,target));
      invalidate();
     }else if(action==MotionEvent.ACTION_UP){
-     for(int i=0;i<menuBoxes.size();i++)if(menuBoxes.get(i).contains(px,py)){chooseMenu(menuScroll+i);return true;}
+     for(int i=0;i<menuBoxes.size();i++)if(menuBoxes.get(i).contains(px,py)){
+      chooseMenu(menuScroll+i);
+      return true;
+     }
      dismissPanelMenu();
     }
    }

@@ -1,0 +1,24 @@
+{
+  "package": "org.tapyinz.bsdr",
+  "abi": "arm64-v8a",
+  "min_api": 28,
+  "target_api": 34,
+  "apk": "BSDR-Android-arm64-beta65.apk",
+  "sha256": "8f7924a164b0dcf71fa317b898ddd60a4f2de4d8777f5ca508255e5c23c92baf",
+  "native_sha256": "ad4b5843704256216ef569a7203a2e20b84b80907d87e194f739a944b3d0929d",
+  "native_dependencies": [
+    "liblog.so",
+    "libaaudio.so",
+    "libandroid.so",
+    "libm.so",
+    "libdl.so",
+    "libc.so"
+  ],
+  "mode": "Native BSDR terminal + touch keys, in-process DSD P25 decoder, Android USB FD and AAudio",
+  "signing": "Development certificate; not a production release key",
+  "version_code": 65,
+  "version_name": "0.3.0-android-beta65",
+  "debuggable": false,
+  "signer_certificate_sha256": "59f71647201401b94fef7e7536aa80710349caf28e2792f0b34cec40b2a60339",
+  "validation": "HD1901 offline preview core 0. Verified receiver tile and Android permission fallback in both orientations. Tested the helper from a privileged session, without requesting Magisk approval in the app. No live RF."
+}

@@ -1,6 +1,6 @@
-# Android beta61 build notes
+# Android beta65 build notes
 
-The tag contains the Android app, native receiver snapshot, tests, and packaging scripts. The release asset `bsdr-beta61-decoder-sources.tar.xz` contains the **already patched** decoder sources, the linked dependency source trees apart from OpenSSL, and the ARM64 CMake toolchain file. See `build-deps-7t.sh` for OpenSSL 3.5.4 and static dependency setup. The compiler kit and signing key are external.
+The tag contains the Android app, native receiver snapshot, tests, and packaging scripts. The release asset `bsdr-beta65-decoder-sources.tar.xz` contains the **already patched** decoder sources, the linked dependency source trees apart from OpenSSL, and the ARM64 CMake toolchain file. See `build-deps-7t.sh` for OpenSSL 3.5.4 and static dependency setup. The compiler kit and signing key are external.
 
 Use a new absolute workspace on the ARM64 development host with the kit described below. Extract the decoder archive there and supply the prepared static libraries under `prefix/` and OpenSSL sources under `sources/openssl-3.5.4/`. From the repository root run the following commands.
 
@@ -13,7 +13,7 @@ The prepared option skips patching a second time. The default path still expects
 
 `stage_release.py` applies `without-tetra.patch` to the Android copy after the FEC and IQ patches. This drops the protocol target, dispatch, synchronization, receiver startup and reset calls, dedicated modulation and crypto paths, and mode selection. `native/mbe_android.cmake` removes the TETRA codec and codebook objects from a private copy of the static archive. The shared toolchain stays untouched. Section garbage collection discards unreferenced helpers. Packaging checks the unstripped library for TETRA references. Licensing notices remain in the APK.
 
-The retained native library and the signed APK match [the beta61 record](releases/beta61.json). Repackaging with that library reproduced all 44 APK payload files outside the signing metadata. A clean build on another machine has not been verified. The beta24 record below documents the original kit.
+The retained native library and the signed APK match [the beta65 record](releases/beta65.json). Repackaging with that library reproduced all 44 APK payload files outside the signing metadata. A clean build on another machine has not been verified. The beta24 record below documents the original kit.
 
 # Android beta24 build record
 

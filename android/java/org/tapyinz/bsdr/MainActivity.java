@@ -126,18 +126,45 @@ public final class MainActivity extends Activity {
  }
  void message(String text){runOnUiThread(()->terminal.notice(text));}
  private void copyAssets(String name,File destination)throws Exception{destination.mkdirs();for(String entry:getAssets().list(name)){File out=new File(destination,entry);if(out.exists())continue;try(InputStream in=getAssets().open(name+"/"+entry);FileOutputStream stream=new FileOutputStream(out)){byte[] bytes=new byte[16384];int n;while((n=in.read(bytes))>0)stream.write(bytes,0,n);}}}
- private boolean supported(UsbDevice d){for(int[] pair:RtlIds.PAIRS)if(pair[0]==d.getVendorId()&&pair[1]==d.getProductId())return true;return false;}
+ private boolean savingUsbAccess;
+ private static boolean rootUnavailable;
+ private void selectReceiver(UsbDevice device){
+  if(savingUsbAccess){message("USB request pending");return;}
+  // The normal Android permission path already connects immediately for existing grants.
+  if(usb.hasPermission(device) || rootUnavailable || !"org.tapyinz.bsdr".equals(getPackageName())){
+   permission(device);
+   return;
+  }
+  savingUsbAccess=true;
+  new Thread(()->{
+   boolean saved=UsbRoot.save(this,device);
+   runOnUiThread(()->{
+    savingUsbAccess=false;
+    if(destroyed)return;
+    UsbDevice current=usb.getDeviceList().get(device.getDeviceName());
+    if(current==null || current.getDeviceId()!=device.getDeviceId() ||
+       current.getVendorId()!=device.getVendorId() || current.getProductId()!=device.getProductId()){
+     message("Receiver changed. Reopen Input.");
+     return;
+    }
+    // Avoid repeating a declined root request during this app session.
+    if(!saved)rootUnavailable=true;
+    permission(current);
+   });
+  },"bsdr-usb-access").start();
+ }
  private void showInputs(){
+  if(savingUsbAccess){message("USB request pending");return;}
   java.util.ArrayList<UsbDevice> list=new java.util.ArrayList<>(usb.getDeviceList().values());
   list.sort((a,b)->a.getDeviceName().compareTo(b.getDeviceName()));
   java.util.ArrayList<String> labels=new java.util.ArrayList<>();labels.add("Playback");labels.add(terminal.tuner.mode==0?"Single":"Trunk");
-  for(UsbDevice d:list){String name=d.getProductName();if(name==null||name.trim().isEmpty())name="USB device";labels.add((supported(d)?"RTL-SDR / ":"Unsupported / ")+name+String.format(java.util.Locale.ROOT," [%04X:%04X]",d.getVendorId(),d.getProductId())+(selected!=null&&selected.getDeviceId()==d.getDeviceId()?" / active":""));}
+  for(UsbDevice d:list){String name=d.getProductName();if(name==null||name.trim().isEmpty())name="USB device";labels.add((UsbRoot.supported(d)?"RTL-SDR / ":"Unsupported / ")+name+String.format(java.util.Locale.ROOT," [%04X:%04X]",d.getVendorId(),d.getProductId())+(selected!=null&&selected.getDeviceId()==d.getDeviceId()?" / active":""));}
   terminal.showPanelMenu("Input sources",labels.toArray(new String[0]),item->{
    if(item==0){if(terminal.canPlay())SessionPlayer.choose(this);else message("Stop recording and reception before playback.");}
    else if(item==1)terminal.tuner.toggle();
    else if(item>=2 && item-2<list.size()){
     UsbDevice device=list.get(item-2);
-    if(supported(device))permission(device);
+    if(UsbRoot.supported(device))selectReceiver(device);
     else message("This USB device is not supported by the RTL-SDR receiver.");
    }
   });

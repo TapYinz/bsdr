@@ -1481,15 +1481,18 @@ struct View {
         if(m.page==3) {
             int gap=w<=56?0:1;
             string button=m.infoKind?" Esc Back ":" ? Info ";int bx=w-static_cast<int>(button.size())-1-gap;
-            int left=bx;
+            // Android uses a 96-column grid in landscape and 56 in portrait.
+            const bool footerInfo=siteActions && w==96;
+            const int infoRow=profileArea.y+(footerInfo?profileArea.h-1:0);
+            int left=footerInfo?w-1:bx;
             if(m.combinedListening && !m.profileSelectorOpen && !m.infoKind && !m.wizard.active){
                 string edit=" Edit ";left-=static_cast<int>(edit.size())+gap;
                 s.text(left,profileArea.y,edit,accent,background,true);
                 systemEditButton=Hit{left,profileArea.y,static_cast<int>(edit.size()),0};
             }
-            s.text(bx,profileArea.y,button,accent,background,true);
-            if(!m.infoKind)s.put(bx+1,profileArea.y,"?",gold,background,true,true);
-            infoButton=Hit{bx,profileArea.y,static_cast<int>(button.size()),0};
+            s.text(bx,infoRow,button,accent,background,true);
+            if(!m.infoKind)s.put(bx+1,infoRow,"?",gold,background,true,true);
+            infoButton=Hit{bx,infoRow,static_cast<int>(button.size()),0};
             if(m.nativeInput && !m.offline && !m.infoKind && !m.profileSelectorOpen) {
                 string label=" Recalibrate ";int rx=left-static_cast<int>(label.size())-gap;
                 if(siteActions){
@@ -1964,9 +1967,12 @@ static void selfTest() {
         View view;Simulation sim;
         for(int width:{56,96}){
             view.render(live,sim,width,width==56?59:21);
-            assert(view.decoderButton && view.recalibrateButton && view.systemEditButton && view.infoButton);
+            assert(view.decoderButton && view.recalibrateButton && view.systemEditButton && view.infoButton && view.profileShortcut);
+            const auto& panel=view.panels[1];
+            assert(view.infoButton->y==panel.y+(width==96?panel.h-1:0));
+            if(width==96)assert(view.profileShortcut->y==panel.y && view.profileShortcut->x+view.profileShortcut->w<view.decoderButton->x);
             assert(view.decoderButton->y==view.recalibrateButton->y && view.decoderButton->x>=14);
-            assert(view.decoderButton->x+14<=view.recalibrateButton->x && view.recalibrateButton->x+13<=view.systemEditButton->x && view.systemEditButton->x+6<=view.infoButton->x);
+            assert(view.decoderButton->x+14<=view.recalibrateButton->x && view.recalibrateButton->x+13<=view.systemEditButton->x && view.systemEditButton->x+6<=(width==96?width-1:view.infoButton->x));
         }
         live.tapSite(0);assert(live.page==0 && live.siteStartPending && !live.stopForSelection);
         live.siteStartPending=false;live.decoderState="Running";

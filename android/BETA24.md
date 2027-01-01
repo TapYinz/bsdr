@@ -1,3 +1,5 @@
+> Historical instructions. The beta24 APK has been retired. See the [current Android guide](README.md) for the available download.
+
 # BSDR for Android
 
 The Android app uses BSDR's native C++ terminal interface and P25 decoder, with an Android touch canvas, USB-device permission and AAudio output. It does not require Termux, SDRTrunk, Java SDRTrunk, or a remote decoder at runtime.

@@ -31,7 +31,16 @@ for mode in ('portrait','landscape'):
     dashboard(False)
     s=open_sites()
     wait(lambda t,l:any(r.startswith('│>') and 'South King' in r for r in l))
+    lines=read()
+    header=s['lowerPanelRow']
+    footer=next(i for i in range(header+1,len(lines)) if lines[i].startswith('╰'))
+    assert ' Profiles ' in lines[header]
+    assert '? Info' in lines[footer if mode=='landscape' else header]
     capture('sites-'+mode)
+    click('? Info')
+    wait(lambda t,l:'Esc Back' in l[t['lowerPanelRow']])
+    inp('keyevent','4')
+    wait(lambda t,l:'2 Sites' in l[t['lowerPanelRow']])
     picker()
     wait(lambda t,l:any(r.startswith('│>') and 'PSERN' in r for r in l))
     inp('keyevent','4')
